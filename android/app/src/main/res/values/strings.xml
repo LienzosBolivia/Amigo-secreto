@@ -46,7 +46,7 @@
     <string name="btn_add_exclusion">Agregar restricción</string>
 
     <string name="draw_template_title">Plantilla del mensaje</string>
-    <string name="draw_template_default">Hola {nombre}, en el Amigo Secreto te tocó regalar a: {asignado}. ¡Guarda el secreto!</string>
+    <string name="draw_template_default">Hola {nombre}! Tu Amigo Secreto es: {asignado}. No digas nada!</string>
     <string name="draw_template_hint">Usa {nombre} para quien recibe el SMS y {asignado} para su amigo secreto.</string>
 
     <string name="btn_start_draw">Sortear y enviar SMS</string>

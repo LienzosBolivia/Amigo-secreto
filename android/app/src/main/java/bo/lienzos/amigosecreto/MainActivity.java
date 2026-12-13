@@ -47,6 +47,7 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
     private static final int REQ_PERMISSIONS = 1003;
     private static final long DRAW_SEND_INTERVAL_MS = 1500L;
     private static final long CLEANUP_DELAY_MS = 2500L;
+    private static final long SMS_SEND_TIMEOUT_MS = 20000L;
 
     private static final class DrawRowState {
         final Participant giver;
@@ -57,6 +58,7 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
         boolean finished;
         TextView statusView;
         Button retryButton;
+        Runnable timeoutRunnable;
 
         DrawRowState(Participant giver, String sendId, String preparedMessage) {
             this.giver = giver;
@@ -82,7 +84,7 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
     private String lastTestPhone = null;
 
     private boolean drawRunning = false;
-    private int drawNextIndex = 0;
+    private int drawActiveIndex = -1;
 
     // Role UI
     private LinearLayout cardRoleInactive;
@@ -125,6 +127,7 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
     private LinearLayout exclusionsContainer;
 
     private EditText inputDrawTemplate;
+    private TextView txtDrawTemplateCounter;
     private Button btnStartDraw;
     private TextView txtDrawStatus;
     private LinearLayout drawResultsContainer;
@@ -149,10 +152,24 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
         }
     };
 
+    private final Runnable testTimeoutRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!testSending || activeTestSendId == null) {
+                return;
+            }
+            SmsStatusBus.getInstance().markTimedOut(activeTestSendId);
+            testSending = false;
+            refreshRoleState();
+            txtTestStatus.setText(
+                    "Sin respuesta de la red tras 20 s. Revisa la SIM seleccionada y verifica con el destinatario antes de repetir.");
+        }
+    };
+
     private final Runnable drawDispatchRunnable = new Runnable() {
         @Override
         public void run() {
-            dispatchNextDrawSms();
+            dispatchCurrentDrawSms();
         }
     };
 
@@ -167,6 +184,7 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
         refreshParticipantsUi();
         refreshRoleState();
         updateTestCounter();
+        updateDrawTemplateCounter();
     }
 
     @Override
@@ -282,6 +300,7 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
         exclusionsContainer = (LinearLayout) findViewById(R.id.exclusions_container);
 
         inputDrawTemplate = (EditText) findViewById(R.id.input_draw_template);
+        txtDrawTemplateCounter = (TextView) findViewById(R.id.txt_draw_template_counter);
         btnStartDraw = (Button) findViewById(R.id.btn_start_draw);
         txtDrawStatus = (TextView) findViewById(R.id.txt_draw_status);
         drawResultsContainer = (LinearLayout) findViewById(R.id.draw_results_container);
@@ -347,6 +366,21 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {
                 updateTestCounter();
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+            }
+        });
+
+        inputDrawTemplate.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                updateDrawTemplateCounter();
             }
 
             @Override
@@ -514,9 +548,14 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
     }
 
     private void refreshSimOptions() {
+        List<SmsSender.SimOption> nextOptions = SmsSender.getActiveSims(this);
+        if (!simOptionsChanged(simOptions, nextOptions)) {
+            return;
+        }
+
         int previousSelection = selectedSimId;
         simOptions.clear();
-        simOptions.addAll(SmsSender.getActiveSims(this));
+        simOptions.addAll(nextOptions);
 
         ArrayAdapter<SmsSender.SimOption> adapter = new ArrayAdapter<SmsSender.SimOption>(
                 this,
@@ -526,14 +565,36 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
         spinnerSim.setAdapter(adapter);
 
         int idxToSelect = 0;
-        for (int i = 0; i < simOptions.size(); i++) {
-            if (simOptions.get(i).getSubscriptionId() == previousSelection) {
-                idxToSelect = i;
-                break;
+        if (previousSelection != -1) {
+            for (int i = 0; i < simOptions.size(); i++) {
+                if (simOptions.get(i).getSubscriptionId() == previousSelection) {
+                    idxToSelect = i;
+                    break;
+                }
             }
+        } else if (simOptions.size() == 2) {
+            // Solo hay 1 SIM física activa: la preseleccionamos automáticamente
+            idxToSelect = 1;
         }
         spinnerSim.setSelection(idxToSelect);
         selectedSimId = simOptions.get(idxToSelect).getSubscriptionId();
+    }
+
+    private static boolean simOptionsChanged(
+            List<SmsSender.SimOption> current,
+            List<SmsSender.SimOption> next) {
+        if (current.size() != next.size()) {
+            return true;
+        }
+        for (int i = 0; i < current.size(); i++) {
+            SmsSender.SimOption a = current.get(i);
+            SmsSender.SimOption b = next.get(i);
+            if (a.getSubscriptionId() != b.getSubscriptionId()
+                    || !a.getLabel().equals(b.getLabel())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void updateTestCounter() {
@@ -545,6 +606,52 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
         int[] stats = SmsMessage.calculateLength(text, false);
         int parts = stats != null && stats.length > 0 ? Math.max(1, stats[0]) : 1;
         txtTestCounter.setText(text.length() + " caracteres · " + parts + " SMS");
+    }
+
+    private void updateDrawTemplateCounter() {
+        if (txtDrawTemplateCounter == null || inputDrawTemplate == null) {
+            return;
+        }
+        String tpl = inputDrawTemplate.getText() != null ? inputDrawTemplate.getText().toString().trim() : "";
+        if (tpl.isEmpty()) {
+            txtDrawTemplateCounter.setText("La plantilla no puede estar vacía.");
+            txtDrawTemplateCounter.setTextColor(getColor(R.color.error_text));
+            return;
+        }
+        String longestA = "Christopher";
+        String longestB = "Participante";
+        if (participants.size() >= 2) {
+            String first = "";
+            String second = "";
+            for (int i = 0; i < participants.size(); i++) {
+                String n = participants.get(i).getName().trim();
+                if (n.length() >= first.length()) {
+                    second = first;
+                    first = n;
+                } else if (n.length() > second.length()) {
+                    second = n;
+                }
+            }
+            if (!first.isEmpty()) {
+                longestA = first;
+            }
+            if (!second.isEmpty()) {
+                longestB = second;
+            }
+        } else if (participants.size() == 1) {
+            longestA = participants.get(0).getName().trim();
+        }
+        String sample = tpl.replace("{nombre}", longestA).replace("{asignado}", longestB);
+        int[] stats = SmsMessage.calculateLength(sample, false);
+        int parts = stats != null && stats.length > 0 ? Math.max(1, stats[0]) : 1;
+        String label = "Estimado por persona: " + sample.length() + " caracteres · " + parts + " SMS";
+        if (parts > 1) {
+            label += " (acorta el texto o quita tildes para enviar en 1 solo SMS)";
+            txtDrawTemplateCounter.setTextColor(getColor(R.color.notice_text));
+        } else {
+            txtDrawTemplateCounter.setTextColor(getColor(R.color.text_secondary));
+        }
+        txtDrawTemplateCounter.setText(label);
     }
 
     private void sendSingleTestSms() {
@@ -580,8 +687,15 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
         txtTestStatus.setText("Enviando SMS de prueba a " + normalizedPhone + "…");
 
         try {
-            SmsSender.sendSms(this, sendId, normalizedPhone, rawMsg, selectedSimId);
+            SmsSender.SendReceipt receipt = SmsSender.sendSms(
+                    this, sendId, normalizedPhone, rawMsg, selectedSimId);
+            txtTestStatus.setText(
+                    "Enviando por " + receipt.getSimLabel() + " (" + receipt.getPartCount()
+                            + " SMS) a " + normalizedPhone + "…");
+            handler.removeCallbacks(testTimeoutRunnable);
+            handler.postDelayed(testTimeoutRunnable, SMS_SEND_TIMEOUT_MS);
         } catch (Exception e) {
+            handler.removeCallbacks(testTimeoutRunnable);
             testSending = false;
             activeTestSendId = null;
             refreshRoleState();
@@ -745,6 +859,7 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
 
         refreshExclusionSpinners();
         refreshExclusionsUi();
+        updateDrawTemplateCounter();
         updateDrawControlsEnabled(SmsRoleHelper.isDefaultSmsApp(this));
     }
 
@@ -949,10 +1064,10 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
         assignments.clear();
 
         drawRunning = true;
-        drawNextIndex = 0;
+        drawActiveIndex = 0;
         refreshParticipantsUi();
-        txtDrawStatus.setText("Sorteo generado en memoria. Enviando 0/" + drawRows.size() + " SMS…");
-        dispatchNextDrawSms();
+        txtDrawStatus.setText("Sorteo generado en memoria. Iniciando envío 1/" + drawRows.size() + "…");
+        dispatchCurrentDrawSms();
     }
 
     private void addDrawResultRowView(final DrawRowState row) {
@@ -1006,38 +1121,93 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
         drawResultsContainer.addView(box);
     }
 
-    private void dispatchNextDrawSms() {
-        if (!drawRunning || drawNextIndex >= drawRows.size()) {
-            drawRunning = false;
-            refreshParticipantsUi();
-            updateDrawSummaryStatus(-1);
-            handler.removeCallbacks(cleanupSweepRunnable);
-            handler.postDelayed(cleanupSweepRunnable, CLEANUP_DELAY_MS);
+    private void dispatchCurrentDrawSms() {
+        if (!drawRunning || drawActiveIndex < 0 || drawActiveIndex >= drawRows.size()) {
+            finishDrawQueue();
             return;
         }
 
-        DrawRowState row = drawRows.get(drawNextIndex);
-        drawNextIndex++;
+        final int rowIndex = drawActiveIndex;
+        final DrawRowState row = drawRows.get(rowIndex);
         updateRowUi(row, "Enviando…", false);
 
         try {
-            SmsSender.sendSms(this, row.sendId, row.giver.getPhone(), row.preparedMessage, selectedSimId);
+            SmsSender.SendReceipt receipt = SmsSender.sendSms(
+                    this, row.sendId, row.giver.getPhone(), row.preparedMessage, selectedSimId);
+            updateRowUi(row, "Enviando por " + receipt.getSimLabel() + " (" + receipt.getPartCount() + " SMS)…", false);
+            armRowTimeout(row, rowIndex);
+            updateDrawSummaryStatus(-1);
         } catch (Exception e) {
+            cancelRowTimeout(row);
             row.finished = true;
             row.failed = true;
             updateRowUi(row, "Error: " + e.getMessage(), true);
+            updateDrawSummaryStatus(-1);
+            scheduleNextDrawStep();
         }
+    }
 
-        updateDrawSummaryStatus(-1);
+    private void armRowTimeout(final DrawRowState row, final int rowIndex) {
+        cancelRowTimeout(row);
+        if (row.finished) {
+            return;
+        }
+        row.timeoutRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (row.finished) {
+                    return;
+                }
+                SmsStatusBus.getInstance().markTimedOut(row.sendId);
+                row.finished = true;
+                row.failed = true;
+                row.timeoutRunnable = null;
+                updateRowUi(row, "Sin respuesta de la red tras 20 s (revisa si llegó antes de reintentar)", true);
+                updateDrawSummaryStatus(-1);
+                if (drawRunning && drawActiveIndex == rowIndex) {
+                    scheduleNextDrawStep();
+                } else if (!drawRunning && allDrawRowsFinished()) {
+                    handler.removeCallbacks(cleanupSweepRunnable);
+                    handler.postDelayed(cleanupSweepRunnable, CLEANUP_DELAY_MS);
+                }
+            }
+        };
+        handler.postDelayed(row.timeoutRunnable, SMS_SEND_TIMEOUT_MS);
+    }
 
-        if (drawNextIndex < drawRows.size()) {
+    private void cancelRowTimeout(DrawRowState row) {
+        if (row != null && row.timeoutRunnable != null) {
+            handler.removeCallbacks(row.timeoutRunnable);
+            row.timeoutRunnable = null;
+        }
+    }
+
+    private void scheduleNextDrawStep() {
+        drawActiveIndex++;
+        if (drawActiveIndex < drawRows.size()) {
+            handler.removeCallbacks(drawDispatchRunnable);
             handler.postDelayed(drawDispatchRunnable, DRAW_SEND_INTERVAL_MS);
         } else {
-            drawRunning = false;
-            refreshParticipantsUi();
-            handler.removeCallbacks(cleanupSweepRunnable);
-            handler.postDelayed(cleanupSweepRunnable, CLEANUP_DELAY_MS);
+            finishDrawQueue();
         }
+    }
+
+    private void finishDrawQueue() {
+        drawRunning = false;
+        drawActiveIndex = -1;
+        refreshParticipantsUi();
+        updateDrawSummaryStatus(-1);
+        handler.removeCallbacks(cleanupSweepRunnable);
+        handler.postDelayed(cleanupSweepRunnable, CLEANUP_DELAY_MS);
+    }
+
+    private boolean allDrawRowsFinished() {
+        for (int i = 0; i < drawRows.size(); i++) {
+            if (!drawRows.get(i).finished) {
+                return false;
+            }
+        }
+        return !drawRows.isEmpty();
     }
 
     private void retryFailedDrawRow(DrawRowState row) {
@@ -1048,14 +1218,20 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
             txtDrawStatus.setText("Activa el rol SMS temporal arriba antes de reintentar.");
             return;
         }
+        cancelRowTimeout(row);
         row.sendId = "draw-" + UUID.randomUUID().toString();
         row.failed = false;
         row.finished = false;
         updateRowUi(row, "Reintentando…", false);
 
+        int rowIndex = drawRows.indexOf(row);
         try {
-            SmsSender.sendSms(this, row.sendId, row.giver.getPhone(), row.preparedMessage, selectedSimId);
+            SmsSender.SendReceipt receipt = SmsSender.sendSms(
+                    this, row.sendId, row.giver.getPhone(), row.preparedMessage, selectedSimId);
+            updateRowUi(row, "Reintentando por " + receipt.getSimLabel() + " (" + receipt.getPartCount() + " SMS)…", false);
+            armRowTimeout(row, rowIndex);
         } catch (Exception e) {
+            cancelRowTimeout(row);
             row.failed = true;
             row.finished = true;
             updateRowUi(row, "Error: " + e.getMessage(), true);
@@ -1126,6 +1302,9 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
             txtDrawStatus.setText("Espera unos segundos a que termine la cola actual de envíos.");
             return;
         }
+        for (int i = 0; i < drawRows.size(); i++) {
+            cancelRowTimeout(drawRows.get(i));
+        }
         wipeDrawMessagesFromMemory();
         drawRows.clear();
         drawResultsContainer.removeAllViews();
@@ -1158,6 +1337,7 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
     @Override
     public void onSentResult(String sendId, boolean success, String errorMessage) {
         if (sendId.equals(activeTestSendId)) {
+            handler.removeCallbacks(testTimeoutRunnable);
             testSending = false;
             refreshRoleState();
             if (success) {
@@ -1174,17 +1354,27 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
         for (int i = 0; i < drawRows.size(); i++) {
             DrawRowState row = drawRows.get(i);
             if (sendId.equals(row.sendId)) {
+                cancelRowTimeout(row);
+                if (row.finished) {
+                    return;
+                }
                 row.finished = true;
                 if (success) {
                     row.failed = false;
                     // Cero spoilers: borramos el texto de memoria en cuanto salió
                     row.preparedMessage = null;
-                    updateRowUi(row, "Enviado", false);
+                    updateRowUi(row, "✓ Enviado", false);
                 } else {
                     row.failed = true;
                     updateRowUi(row, "Error: " + errorMessage, true);
                 }
                 updateDrawSummaryStatus(-1);
+                if (drawRunning && i == drawActiveIndex) {
+                    scheduleNextDrawStep();
+                } else if (!drawRunning && allDrawRowsFinished()) {
+                    handler.removeCallbacks(cleanupSweepRunnable);
+                    handler.postDelayed(cleanupSweepRunnable, CLEANUP_DELAY_MS);
+                }
                 return;
             }
         }

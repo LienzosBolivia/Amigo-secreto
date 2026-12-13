@@ -5,8 +5,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.telephony.SmsManager;
 
-import java.util.HashMap;
-import java.util.Map;
+import bo.lienzos.amigosecreto.core.SmsPartTracker;
+import bo.lienzos.amigosecreto.core.SmsPartTracker.Outcome;
 
 public final class SmsStatusBus {
 
@@ -15,23 +15,10 @@ public final class SmsStatusBus {
         void onDeliveredResult(String sendId, boolean delivered);
     }
 
-    private static final class TrackState {
-        final int partCount;
-        int sentCompleted;
-        int sentFailures;
-        int firstErrorCode;
-        int deliveredCompleted;
-        int deliveredOk;
-
-        TrackState(int partCount) {
-            this.partCount = partCount;
-        }
-    }
-
     private static final SmsStatusBus INSTANCE = new SmsStatusBus();
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final Map<String, TrackState> tracking = new HashMap<String, TrackState>();
+    private final SmsPartTracker tracker = new SmsPartTracker();
     private Listener listener;
 
     private SmsStatusBus() {
@@ -45,12 +32,16 @@ public final class SmsStatusBus {
         this.listener = listener;
     }
 
-    public synchronized void expect(String sendId, int partCount) {
-        tracking.put(sendId, new TrackState(Math.max(1, partCount)));
+    public void expect(String sendId, int partCount) {
+        tracker.expect(sendId, partCount);
     }
 
-    public synchronized void clear() {
-        tracking.clear();
+    public void markTimedOut(String sendId) {
+        tracker.markTimedOut(sendId);
+    }
+
+    public void clear() {
+        tracker.clear();
     }
 
     public void handleStatus(
@@ -58,89 +49,68 @@ public final class SmsStatusBus {
             final String sendId,
             final int partIndex,
             final int partCount,
-            final int resultCode) {
+            final int resultCode,
+            final int radioErrorCode) {
         if (sendId == null) {
             return;
         }
         mainHandler.post(new Runnable() {
             @Override
             public void run() {
-                dispatchOnMain(actionType, sendId, partCount, resultCode);
+                dispatchOnMain(actionType, sendId, partCount, resultCode, radioErrorCode);
             }
         });
     }
 
-    private void dispatchOnMain(String actionType, String sendId, int partCount, int resultCode) {
+    private void dispatchOnMain(
+            String actionType,
+            String sendId,
+            int partCount,
+            int resultCode,
+            int radioErrorCode) {
         Listener currentListener;
-        boolean notifySent = false;
-        boolean sentSuccess = false;
-        String sentErrorMsg = null;
-        boolean notifyDelivered = false;
-        boolean deliveredOk = false;
-
         synchronized (this) {
             currentListener = this.listener;
-            TrackState state = tracking.get(sendId);
-            if (state == null) {
-                state = new TrackState(Math.max(1, partCount));
-                tracking.put(sendId, state);
-            }
-
-            if (SmsStatusReceiver.ACTION_SENT.equals(actionType)) {
-                state.sentCompleted++;
-                if (resultCode != Activity.RESULT_OK) {
-                    if (state.sentFailures == 0) {
-                        state.firstErrorCode = resultCode;
-                    }
-                    state.sentFailures++;
-                }
-                if (state.sentCompleted >= state.partCount) {
-                    notifySent = true;
-                    sentSuccess = (state.sentFailures == 0);
-                    if (!sentSuccess) {
-                        sentErrorMsg = describeError(state.firstErrorCode);
-                    }
-                }
-            } else if (SmsStatusReceiver.ACTION_DELIVERED.equals(actionType)) {
-                state.deliveredCompleted++;
-                if (resultCode == Activity.RESULT_OK) {
-                    state.deliveredOk++;
-                }
-                if (state.deliveredCompleted >= state.partCount) {
-                    notifyDelivered = true;
-                    deliveredOk = (state.deliveredOk >= state.partCount);
-                }
-            }
+        }
+        if (currentListener == null) {
+            return;
         }
 
-        if (currentListener != null) {
-            if (notifySent) {
-                currentListener.onSentResult(sendId, sentSuccess, sentErrorMsg);
+        if (SmsStatusReceiver.ACTION_SENT.equals(actionType)) {
+            boolean ok = (resultCode == Activity.RESULT_OK);
+            Outcome outcome = tracker.recordSentPart(sendId, partCount, ok, resultCode, radioErrorCode);
+            if (outcome.shouldNotify()) {
+                String errorMsg = outcome.isSuccess()
+                        ? null
+                        : describeError(outcome.getResultCode(), outcome.getRadioErrorCode());
+                currentListener.onSentResult(sendId, outcome.isSuccess(), errorMsg);
             }
-            if (notifyDelivered) {
-                currentListener.onDeliveredResult(sendId, deliveredOk);
-            }
+        } else if (SmsStatusReceiver.ACTION_DELIVERED.equals(actionType)) {
+            currentListener.onDeliveredResult(sendId, resultCode == Activity.RESULT_OK);
         }
     }
 
-    public static String describeError(int resultCode) {
+    public static String describeError(int resultCode, int radioErrorCode) {
+        String detail = "código " + resultCode + (radioErrorCode >= 0 ? ", red " + radioErrorCode : "");
         switch (resultCode) {
             case SmsManager.RESULT_ERROR_NO_SERVICE:
-                return "Sin señal de red celular.";
+                return "Sin señal de red celular (" + detail + ").";
             case SmsManager.RESULT_ERROR_RADIO_OFF:
-                return "Modo avión o radio celular apagada.";
+                return "Modo avión o SIM apagada (" + detail + ").";
             case SmsManager.RESULT_ERROR_NULL_PDU:
-                return "Error interno de formato PDU al enviar.";
+                return "Error interno de formato PDU al enviar (" + detail + ").";
             case SmsManager.RESULT_ERROR_LIMIT_EXCEEDED:
-                return "Límite de envíos SMS de Android superado. Espera un minuto.";
+                return "Límite de envíos SMS de Android superado. Espera un minuto (" + detail + ").";
             case SmsManager.RESULT_ERROR_FDN_CHECK_FAILURE:
-                return "Bloqueado por marcación fija (FDN) de la SIM.";
+                return "Bloqueado por marcación fija (FDN) de la SIM (" + detail + ").";
             case SmsManager.RESULT_ERROR_SHORT_CODE_NOT_ALLOWED:
             case SmsManager.RESULT_ERROR_SHORT_CODE_NEVER_ALLOWED:
-                return "El dispositivo bloqueó el envío a número corto.";
+                return "El dispositivo bloqueó el envío a número corto (" + detail + ").";
+            case SmsManager.RESULT_NO_DEFAULT_SMS_APP:
+                return "No hay app SMS predeterminada activa (" + detail + ").";
             case SmsManager.RESULT_ERROR_GENERIC_FAILURE:
             default:
-                return "Error de envío (revisa saldo, paquete SMS o señal de la SIM).";
+                return "Error de envío (" + detail + "). Revisa saldo, señal o SIM seleccionada.";
         }
     }
 }

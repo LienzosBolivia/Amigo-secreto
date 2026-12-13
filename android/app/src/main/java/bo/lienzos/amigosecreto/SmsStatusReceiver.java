@@ -24,7 +24,9 @@ public class SmsStatusReceiver extends BroadcastReceiver {
         int partIndex = intent.getIntExtra(EXTRA_PART_INDEX, 0);
         int partCount = intent.getIntExtra(EXTRA_PART_COUNT, 1);
         int resultCode = getResultCode();
+        int radioErrorCode = intent.getIntExtra("errorCode", -1);
 
-        SmsStatusBus.getInstance().handleStatus(actionType, sendId, partIndex, partCount, resultCode);
+        SmsStatusBus.getInstance().handleStatus(
+                actionType, sendId, partIndex, partCount, resultCode, radioErrorCode);
     }
 }

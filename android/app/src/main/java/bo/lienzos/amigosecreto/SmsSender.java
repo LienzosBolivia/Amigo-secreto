@@ -11,6 +11,8 @@ import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -39,6 +41,24 @@ public final class SmsSender {
         }
     }
 
+    public static final class SendReceipt {
+        private final int partCount;
+        private final String simLabel;
+
+        public SendReceipt(int partCount, String simLabel) {
+            this.partCount = partCount;
+            this.simLabel = simLabel;
+        }
+
+        public int getPartCount() {
+            return partCount;
+        }
+
+        public String getSimLabel() {
+            return simLabel;
+        }
+    }
+
     private static final AtomicInteger REQUEST_CODE_SEQ = new AtomicInteger(1000);
 
     private SmsSender() {
@@ -47,36 +67,77 @@ public final class SmsSender {
     public static List<SimOption> getActiveSims(Context context) {
         List<SimOption> options = new ArrayList<SimOption>();
         options.add(new SimOption(-1, "SIM predeterminada del teléfono"));
+        options.addAll(queryHardwareSims(context));
+        return options;
+    }
 
+    public static List<SimOption> queryHardwareSims(Context context) {
+        List<SimOption> sims = new ArrayList<SimOption>();
         if (context.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
-            return options;
+            return sims;
         }
-
         try {
             SubscriptionManager subMgr = (SubscriptionManager) context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE);
             if (subMgr == null) {
-                return options;
+                return sims;
             }
             List<SubscriptionInfo> list = subMgr.getActiveSubscriptionInfoList();
             if (list != null) {
-                for (int i = 0; i < list.size(); i++) {
-                    SubscriptionInfo info = list.get(i);
+                List<SubscriptionInfo> sorted = new ArrayList<SubscriptionInfo>(list);
+                Collections.sort(sorted, new Comparator<SubscriptionInfo>() {
+                    @Override
+                    public int compare(SubscriptionInfo a, SubscriptionInfo b) {
+                        return Integer.compare(a.getSimSlotIndex(), b.getSimSlotIndex());
+                    }
+                });
+                for (int i = 0; i < sorted.size(); i++) {
+                    SubscriptionInfo info = sorted.get(i);
                     int slot = info.getSimSlotIndex() + 1;
                     CharSequence carrier = info.getCarrierName();
                     CharSequence display = info.getDisplayName();
                     String name = (carrier != null && carrier.length() > 0)
                             ? carrier.toString()
                             : (display != null && display.length() > 0 ? display.toString() : "Operadora");
-                    options.add(new SimOption(info.getSubscriptionId(), "SIM " + slot + " · " + name));
+                    sims.add(new SimOption(info.getSubscriptionId(), "SIM " + slot + " · " + name));
                 }
             }
         } catch (SecurityException ignored) {
         } catch (Exception ignored) {
         }
-        return options;
+        return sims;
     }
 
-    public static void sendSms(
+    public static SimOption resolveEffectiveSim(Context context, int requestedSubscriptionId) {
+        List<SimOption> hardwareSims = queryHardwareSims(context);
+        if (requestedSubscriptionId != -1) {
+            for (int i = 0; i < hardwareSims.size(); i++) {
+                if (hardwareSims.get(i).getSubscriptionId() == requestedSubscriptionId) {
+                    return hardwareSims.get(i);
+                }
+            }
+            return new SimOption(requestedSubscriptionId, "SIM seleccionada");
+        }
+
+        if (hardwareSims.size() == 1) {
+            return hardwareSims.get(0);
+        }
+
+        if (hardwareSims.size() > 1) {
+            int defaultSmsSubId = SubscriptionManager.getDefaultSmsSubscriptionId();
+            if (defaultSmsSubId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                for (int i = 0; i < hardwareSims.size(); i++) {
+                    if (hardwareSims.get(i).getSubscriptionId() == defaultSmsSubId) {
+                        return hardwareSims.get(i);
+                    }
+                }
+            }
+            return hardwareSims.get(0);
+        }
+
+        return new SimOption(-1, "SIM predeterminada");
+    }
+
+    public static SendReceipt sendSms(
             Context context,
             String sendId,
             String normalizedPhone,
@@ -90,7 +151,8 @@ public final class SmsSender {
             throw new IllegalStateException("Falta el permiso SEND_SMS.");
         }
 
-        SmsManager smsManager = resolveSmsManager(context, subscriptionId);
+        SimOption effectiveSim = resolveEffectiveSim(context, subscriptionId);
+        SmsManager smsManager = resolveSmsManager(context, effectiveSim.getSubscriptionId());
         if (smsManager == null) {
             throw new IllegalStateException("No se pudo acceder al servicio SMS de este dispositivo.");
         }
@@ -108,13 +170,9 @@ public final class SmsSender {
         SmsStatusBus.getInstance().expect(sendId, partCount);
 
         ArrayList<PendingIntent> sentIntents = new ArrayList<PendingIntent>(partCount);
-        ArrayList<PendingIntent> deliveryIntents = new ArrayList<PendingIntent>(partCount);
-
         for (int i = 0; i < partCount; i++) {
             sentIntents.add(buildStatusPendingIntent(
                     context, SmsStatusReceiver.ACTION_SENT, sendId, i, partCount));
-            deliveryIntents.add(buildStatusPendingIntent(
-                    context, SmsStatusReceiver.ACTION_DELIVERED, sendId, i, partCount));
         }
 
         if (partCount == 1) {
@@ -123,15 +181,16 @@ public final class SmsSender {
                     null,
                     parts.get(0),
                     sentIntents.get(0),
-                    deliveryIntents.get(0));
+                    null);
         } else {
             smsManager.sendMultipartTextMessage(
                     normalizedPhone,
                     null,
                     parts,
                     sentIntents,
-                    deliveryIntents);
+                    null);
         }
+        return new SendReceipt(partCount, effectiveSim.getLabel());
     }
 
     private static PendingIntent buildStatusPendingIntent(
@@ -140,13 +199,14 @@ public final class SmsSender {
             String sendId,
             int partIndex,
             int partCount) {
+        int reqCode = REQUEST_CODE_SEQ.getAndIncrement();
         Intent intent = new Intent(context, SmsStatusReceiver.class);
+        intent.setAction("bo.lienzos.amigosecreto.SMS_STATUS." + reqCode);
         intent.putExtra(SmsStatusReceiver.EXTRA_ACTION_TYPE, actionType);
         intent.putExtra(SmsStatusReceiver.EXTRA_SEND_ID, sendId);
         intent.putExtra(SmsStatusReceiver.EXTRA_PART_INDEX, partIndex);
         intent.putExtra(SmsStatusReceiver.EXTRA_PART_COUNT, partCount);
 
-        int reqCode = REQUEST_CODE_SEQ.getAndIncrement();
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE;
         return PendingIntent.getBroadcast(context, reqCode, intent, flags);
     }

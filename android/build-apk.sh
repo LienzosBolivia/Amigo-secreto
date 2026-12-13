@@ -69,8 +69,8 @@ echo "==> Compilando recursos con aapt2..."
   --manifest "$MAIN_DIR/AndroidManifest.xml" \
   --min-sdk-version 26 \
   --target-sdk-version 34 \
-  --version-code 1 \
-  --version-name "1.0.0" \
+  --version-code 2 \
+  --version-name "1.0.1" \
   --java "$BUILD_DIR/gen" \
   -o "$BUILD_DIR/unaligned.apk" \
   "$BUILD_DIR/res/compiled.zip"

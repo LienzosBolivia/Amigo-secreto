@@ -623,9 +623,18 @@
                     android:textSize="14sp" />
 
                 <TextView
+                    android:id="@+id/txt_draw_template_counter"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
+                    android:text="Estimado por persona: ~65 caracteres · 1 SMS"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
                     android:text="@string/draw_template_hint"
                     android:textColor="@color/text_muted"
                     android:textSize="12sp" />
