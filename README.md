@@ -1,45 +1,42 @@
-# Amigo secreto · Prueba de envío SMS
+# Amigo secreto · App Android
 
-Primera etapa: página móvil para conectar SMS Gateway para Android y enviar un mensaje de prueba a un solo número. Todavía no realiza el sorteo.
+Aplicación Android nativa y sin conexión a internet para realizar el sorteo de Amigo Secreto y enviar cada resultado por SMS directo desde tu SIM **sin guardar los mensajes enviados en el historial del teléfono**.
 
-## Abrir la aplicación
+## Descargar el APK
 
-Con GitHub Pages publicado desde `main`, carpeta `/`:
+- **Desde GitHub Pages:** https://lienzosbolivia.github.io/Amigo-secreto/
+- **Directo en el repositorio:** [`downloads/amigo-secreto.apk`](downloads/amigo-secreto.apk) ([`SHA-256`](downloads/amigo-secreto.apk.sha256))
 
-https://lienzosbolivia.github.io/Amigo-secreto/
+## Cómo funciona sin dejar historial
 
-1. Desde el botón de la página, abre las versiones oficiales de [SMS Gateway](https://github.com/capcom6/android-sms-gateway/releases/latest) e instala el APK estable en tu Android.
-2. Concede el permiso para enviar SMS. Activa **Cloud Server** y mantén internet y cobertura celular.
-3. Introduce en la página el usuario y contraseña que muestra la app. No publiques ni compartas estas credenciales.
-4. Pulsa **Conectar teléfono**, elige el dispositivo y, si corresponde, la SIM.
-5. Escribe el número (8 dígitos de Bolivia o formato internacional) y un texto de prueba. Pulsa **Enviar SMS de prueba**.
-6. Consulta el estado. Una solicitud aceptada o en cola no confirma envío ni entrega. Confirma también con el destinatario.
+1. En Android 4.4+, solo la aplicación que tiene el **rol oficial de SMS (`ROLE_SMS`)** controla la escritura en el historial local (`content://sms`).
+2. Al activar temporalmente el rol dentro de **Amigo Secreto**, la app envía los SMS mediante `SmsManager` **sin escribir copia en `Sent` / `Outbox`**, y además ejecuta una limpieza defensiva por si alguna capa del fabricante intentó registrar el envío.
+3. Si recibes algún SMS mientras Amigo Secreto tiene el rol temporal, `SmsDeliverReceiver` lo guarda en tu bandeja de entrada normal (`Inbox`) y muestra una notificación para no perder mensajes entrantes.
+4. Al terminar el sorteo, tocas **Restaurar app de SMS normal** para volver a Google Messages, Samsung Messages o tu app habitual.
 
-Después de una solicitud no se repite el envío automáticamente, ni siquiera si la respuesta se pierde. Se conserva su ID solo en memoria para consultar el estado. Antes de preparar otra prueba, comprueba que no haya llegado la anterior. Recargar la página pierde ese ID; revisa la app y al destinatario antes de repetir.
+## Instalación y uso rápido
 
-## Límite importante: historial y secreto
+1. Descarga [`downloads/amigo-secreto.apk`](downloads/amigo-secreto.apk) en tu Android (8.0 o superior) e instálalo.
+2. Abre la app y toca **Activar rol SMS temporal**.
+   - *Nota para Android 13–16 (sideload):* si el botón de rol o permisos aparece bloqueado por "Configuración restringida", toca **¿Configuración restringida? Abrir info de la app**, pulsa **⋮** (arriba a la derecha) → **Permitir configuración restringida**, confirma tu huella/PIN y vuelve a activar el rol.
+3. Usa la pestaña **Prueba 1 SMS** para validar con 1 número de confianza que el SMS llega y no queda en tu app normal de Mensajes.
+4. Pasa a **Sorteo**, agrega participantes (uno a uno o con **Pegar lista rápida** en formato `Nombre, Celular`), configura restricciones opcionales, edita la plantilla si quieres y pulsa **Sortear y enviar SMS**.
+5. Al finalizar, toca **Limpiar sorteo de la memoria** y **Restaurar app de SMS normal**.
 
-**Esta etapa NO borra el SMS del historial del teléfono ni de SMSGate. No uses todavía resultados reales del sorteo.**
+## Privacidad y límites transparentes
 
-La [documentación de SMSGate](https://docs.sms-gate.app/faq/general/) confirma que los mensajes enviados aparecen en la aplicación predeterminada de SMS y que esta pasarela no implementa el rol de aplicación SMS predeterminada para ocultarlos.
+- **Cero permiso de internet:** `AndroidManifest.xml` no declara `android.permission.INTERNET`. Todo ocurre localmente en el teléfono.
+- **Cero spoilers:** los emparejamientos se calculan en memoria con `SecureRandom` y nunca se muestran en pantalla, ni en notificaciones, ni en `Logcat`. Solo se muestra el estado de envío (`Pendiente`, `Enviando`, `Enviado`, `Entregado` o `Error` con botón individual de reintento).
+- **Límites inevitables:** cada participante recibe y conserva el SMS en su propio teléfono, y el envío utiliza tu línea celular (saldo/plan de SMS y registro de la operadora).
 
-Para el requisito de eliminar únicamente los SMS del sorteo tras enviarlos, habría que desarrollar y probar una app puente propia con el rol de SMS predeterminada y los permisos correspondientes de Android. La página web por sí sola no puede borrar el historial. Esa app no está implementada en esta etapa.
+## Compilar y probar desde cero
 
-Aunque se elimine la copia del emisor, el destinatario conserva su mensaje; tampoco se puede garantizar un secreto absoluto frente al dueño de un dispositivo que procesa el sorteo. El objetivo práctico sería no mostrar resultados ni conservar copias accesibles en la interfaz o historial.
+Requiere Java 17/21 y Android SDK (`aapt2`, `d8`, `zipalign`, `apksigner`):
 
-## Datos y conexión
+```bash
+bash android/build-apk.sh
+```
 
-- Sin analítica, dependencias externas, cookies, almacenamiento local ni service worker.
-- Las credenciales y el ID del envío se mantienen solo en memoria de la pestaña. Limpiar o salir elimina los campos; no elimina registros de la pasarela, del teléfono ni de la operadora.
-- El navegador envía credenciales, número y texto directamente al servicio HTTPS de SMSGate. Este prototipo utiliza su servicio de nube, no un servidor en GitHub.
-- El código del repositorio es público; nunca agregues teléfonos, claves o mensajes reales a sus archivos.
-- La integración depende de que SMSGate permita las solicitudes CORS desde el navegador. Si las bloquea, hace falta adaptar la arquitectura; desactivar la seguridad del navegador no es una solución.
-- Un SMS usa la línea celular y las condiciones de la operadora. Un mensaje enviado por RCS en la app Mensajes no demuestra que la línea tenga SMS incluidos.
+El script ejecuta primero las pruebas unitarias Java (`android/tests/AmigoSecretoTests.java`), compila recursos y código Java 8 sin dependencias externas, empaqueta y firma [`downloads/amigo-secreto.apk`](downloads/amigo-secreto.apk), verifica la firma y valida que `android.permission.INTERNET` no exista en el manifest.
 
-## Comprobaciones
-
-`node --test tests/*.test.mjs`
-
-Las pruebas automatizadas usan una pasarela simulada y no envían SMS reales. Verifican números, formato de solicitud, errores y ausencia de reintentos. La validación con SIM física requiere instalar el APK y probar desde un Android; no se ha realizado desde este entorno.
-
-Para desarrollo local: `python3 -m http.server 8000` y abrir `http://localhost:8000`.
+> **Nota de firma:** las compilaciones del repositorio y GitHub Actions usan `android/sideload-debug.keystore`, una clave pública de sideloading incluida en el repo para permitir actualizaciones directas del APK sin tener que desinstalar la app.

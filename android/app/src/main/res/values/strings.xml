@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Amigo Secreto</string>
+    <string name="badge_header">AMIGO SECRETO · ANDROID</string>
+    <string name="header_title">Sorteo por SMS sin historial</string>
+    <string name="header_subtitle">Envío directo por SMS · Sin historial · Sin internet</string>
+
+    <string name="role_inactive_title">Rol temporal de SMS requerido</string>
+    <string name="role_inactive_desc">Activa esta app como tu app de SMS temporal antes de enviar. Así Android no guarda tus envíos en el historial ni en Mensajes. Los SMS que recibas mientras tanto sí se guardarán en tu bandeja normal.</string>
+    <string name="btn_activate_role">Activar rol SMS temporal</string>
+    <string name="btn_restricted_settings">¿Configuración restringida? Abrir info de la app</string>
+
+    <string name="role_active_title">✓ Rol SMS activo — tus envíos no se guardarán en el historial</string>
+    <string name="role_active_desc">Al terminar tus envíos, restaura tu aplicación de SMS habitual.</string>
+    <string name="btn_restore_role">Restaurar app de SMS normal</string>
+
+    <string name="sim_label">SIM de envío</string>
+    <string name="tab_test">Prueba 1 SMS</string>
+    <string name="tab_draw">Sorteo</string>
+
+    <string name="test_notice_title">Haz primero 1 prueba real</string>
+    <string name="test_notice_desc">Envía 1 SMS de prueba a un número de confianza y comprueba que llegue y que NO aparezca en Google Messages o tu app habitual de SMS.</string>
+    <string name="test_phone_label">Número del destinatario</string>
+    <string name="test_phone_hint">70000000 o +59170000000</string>
+    <string name="test_msg_label">Mensaje de prueba</string>
+    <string name="test_msg_hint">Hola, esta es una prueba de Amigo Secreto.</string>
+    <string name="btn_send_test">Enviar SMS de prueba</string>
+    <string name="btn_sweep_history">Verificar y limpiar historial</string>
+    <string name="btn_clear_test">Limpiar campos</string>
+    <string name="status_idle">Listo. Activa el rol SMS temporal para poder enviar.</string>
+
+    <string name="draw_notice_title">Privacidad sin spoilers</string>
+    <string name="draw_notice_desc">Los emparejamientos se generan al azar en memoria y nunca se muestran en pantalla ni se guardan en el historial SMS.</string>
+    <string name="draw_add_title">Participantes</string>
+    <string name="draw_name_hint">Nombre (ej. Ana)</string>
+    <string name="draw_phone_hint">Celular (70000000 o +591...)</string>
+    <string name="btn_add_participant">Agregar participante</string>
+    <string name="btn_toggle_bulk">Pegar lista rápida</string>
+    <string name="draw_bulk_hint">Un participante por línea:\nAna, 70000001\nLuis, 70000002\nCarla, 70000003</string>
+    <string name="btn_import_bulk">Importar lista</string>
+
+    <string name="draw_exclusions_title">Restricciones (opcional)</string>
+    <string name="draw_excl_giver">Quien regala</string>
+    <string name="draw_excl_receiver">No puede regalar a</string>
+    <string name="draw_excl_both">En ambos sentidos (pareja)</string>
+    <string name="btn_add_exclusion">Agregar restricción</string>
+
+    <string name="draw_template_title">Plantilla del mensaje</string>
+    <string name="draw_template_default">Hola {nombre}, en el Amigo Secreto te tocó regalar a: {asignado}. ¡Guarda el secreto!</string>
+    <string name="draw_template_hint">Usa {nombre} para quien recibe el SMS y {asignado} para su amigo secreto.</string>
+
+    <string name="btn_start_draw">Sortear y enviar SMS</string>
+    <string name="btn_clear_draw">Limpiar sorteo de la memoria</string>
+</resources>

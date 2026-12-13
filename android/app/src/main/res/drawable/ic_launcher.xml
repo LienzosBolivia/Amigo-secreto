@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path
+        android:fillColor="#23583F"
+        android:pathData="M24,6 L84,6 Q102,6 102,24 L102,84 Q102,102 84,102 L24,102 Q6,102 6,84 L6,24 Q6,6 24,6 Z" />
+
+    <!-- Minimalist gift envelope box -->
+    <path
+        android:fillColor="#F4F5EE"
+        android:pathData="M28,44 L80,44 Q83,44 83,47 L83,76 Q83,80 79,80 L29,80 Q25,80 25,76 L25,47 Q25,44 28,44 Z" />
+
+    <!-- Gift lid -->
+    <path
+        android:fillColor="#E7EEE2"
+        android:pathData="M24,35 L84,35 Q87,35 87,38 L87,44 Q87,46 84,46 L24,46 Q21,46 21,44 L21,38 Q21,35 24,35 Z" />
+
+    <!-- Vertical ribbon -->
+    <path
+        android:fillColor="#E6CC91"
+        android:pathData="M50,35 L58,35 L58,80 L50,80 Z" />
+
+    <!-- Envelope fold accent -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#23583F"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M27,48 L54,64 L81,48" />
+
+    <!-- Gift bow loops -->
+    <path
+        android:fillColor="#E6CC91"
+        android:pathData="M54,35 C48,25 36,24 35,31 C34,35 44,36 54,35 Z" />
+    <path
+        android:fillColor="#E6CC91"
+        android:pathData="M54,35 C60,25 72,24 73,31 C74,35 64,36 54,35 Z" />
+</vector>

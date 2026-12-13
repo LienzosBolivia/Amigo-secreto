@@ -1,37 +1,67 @@
 <!doctype html>
 <html lang="es">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src https://api.sms-gate.app; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>Amigo secreto · Prueba de SMS</title><link rel="stylesheet" href="style.css">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Amigo secreto · App Android</title>
+  <link rel="stylesheet" href="style.css">
 </head>
-<body><main>
-  <header><span class="badge">AMIGO SECRETO · PASO 1</span><h1>Primero, probemos<br>un mensaje.</h1><p>Conecta tu Android y envía un SMS de prueba desde tu propia línea.</p></header>
-  <aside class="notice"><strong>Esta prueba deja el SMS en tu historial.</strong><p>SMSGate no permite eliminarlo automáticamente. Usa un texto de prueba, sin nombres del sorteo. Borrar los campos de esta página no borra los mensajes del teléfono ni de la pasarela.</p></aside>
-  <section><h2><span>1</span> Prepara tu teléfono</h2>
-    <ol><li>Descarga e instala el APK estable de SMS Gateway desde su proyecto oficial.</li><li>Concede el permiso de envío de SMS y activa <b>Cloud Server</b> en la app.</li><li>Mantén el teléfono con internet y cobertura celular. Copia aquí el usuario y contraseña que muestra la app.</li></ol>
-    <a class="link" href="https://github.com/capcom6/android-sms-gateway/releases/latest" target="_blank" rel="noopener noreferrer">Descargar app puente oficial ↗</a>
+<body>
+<main>
+  <header>
+    <span class="badge">AMIGO SECRETO · APP ANDROID</span>
+    <h1>Sorteo por SMS,<br>sin dejar rastro en tu historial.</h1>
+    <p>Envía el amigo secreto directo desde tu propia línea Android, sin servidores puente ni apps externas y sin guardar copias enviadas en Mensajes.</p>
+  </header>
+
+  <section>
+    <h2><span>1</span> Descarga e instala la app</h2>
+    <p>Esta app reemplaza el puente web por una aplicación nativa para Android (8.0 o superior) que funciona <strong>100% sin conexión a internet</strong> y hace todo en tu teléfono.</p>
+    <a class="download-btn" href="downloads/amigo-secreto.apk" download="amigo-secreto.apk">Descargar Amigo Secreto (APK)</a>
+    <a class="link" href="downloads/amigo-secreto.apk.sha256">Ver suma SHA-256 del APK</a>
+    <p class="hint">Al abrir el archivo descargado, Android te pedirá permitir instalaciones desde tu navegador o gestor de archivos.</p>
   </section>
-  <form id="connection" autocomplete="off"><section>
-    <h2><span>2</span> Conecta la app puente</h2>
-    <label for="username">Usuario de SMSGate</label><input id="username" required autocomplete="off" autocapitalize="none" spellcheck="false">
-    <label for="password">Contraseña de SMSGate</label><input id="password" type="password" required autocomplete="off">
-    <p class="hint">Se usan solo en esta pestaña para conectar directamente con SMSGate. No se guardan en este sitio ni en GitHub. No compartas estas claves.</p>
-    <button id="connect" type="submit">Conectar teléfono</button>
-  </section></form>
-  <form id="message-form" autocomplete="off"><section>
-    <h2><span>3</span> Envía tu prueba</h2>
-    <label for="device">Teléfono conectado</label><select id="device" required disabled><option value="">Conecta primero tu app puente</option></select>
-    <label for="sim">SIM de envío</label><select id="sim"><option value="">Predeterminada del teléfono</option><option value="1">SIM 1</option><option value="2">SIM 2</option></select>
-    <label for="phone">Número del destinatario</label><input id="phone" type="tel" inputmode="tel" placeholder="70000000 o +59170000000" required>
-    <label for="message">Mensaje de prueba</label><textarea id="message" rows="3" maxlength="500" required placeholder="Hola, esta es una prueba de Amigo secreto."></textarea>
-    <p class="hint">Envío de SMS tradicional. El costo depende de tu operadora; un mensaje largo puede dividirse en varios SMS.</p>
-    <button id="send" type="submit" disabled>Enviar SMS de prueba</button>
-    <button id="check" type="button" class="secondary" disabled>Consultar estado del último envío</button>
-    <button id="new" type="button" class="secondary" hidden>Preparar otra prueba</button>
-  </section></form>
-  <p id="status" role="status" aria-live="polite">Pendiente de conexión.</p>
-  <button id="clear" type="button" class="text-button">Limpiar campos y desconectar</button>
-  <footer>El sorteo se incorporará después de verificar el envío y resolver la privacidad del historial.</footer>
-</main><script type="module" src="app.mjs"></script></body></html>
+
+  <section>
+    <h2><span>2</span> Activa el rol temporal de SMS</h2>
+    <p>Para que Android no escriba los SMS enviados en el historial ni aparezcan en Google Messages / Samsung Messages, la app solicita temporalmente el <strong>rol oficial de SMS (<code>ROLE_SMS</code>)</strong>.</p>
+    <details>
+      <summary>¿Android 13, 14, 15 o 16 bloquea la configuración restringida?</summary>
+      <ol>
+        <li>Dentro de la app, toca <strong>¿Configuración restringida? Abrir info de la app</strong> (o ve a <em>Ajustes → Aplicaciones → Amigo Secreto</em>).</li>
+        <li>Toca el menú de tres puntos (<strong>⋮</strong>) arriba a la derecha.</li>
+        <li>Elige <strong>Permitir configuración restringida</strong> y confirma con tu huella o PIN.</li>
+        <li>Vuelve a Amigo Secreto y toca <strong>Activar rol SMS temporal</strong>.</li>
+      </ol>
+    </details>
+  </section>
+
+  <section>
+    <h2><span>3</span> Prueba primero 1 mensaje y luego sortea</h2>
+    <ol>
+      <li>En la pestaña <strong>Prueba 1 SMS</strong>, envía un mensaje de prueba a un número de confianza y confirma que llegó y que <strong>no</strong> aparece en tu app normal de Mensajes.</li>
+      <li>Pasa a la pestaña <strong>Sorteo</strong>, agrega a los participantes (o pega una lista rápida), añade restricciones opcionales (por ejemplo, parejas) y toca <strong>Sortear y enviar SMS</strong>.</li>
+      <li>Los emparejamientos se crean al azar en memoria y <strong>nunca se muestran en pantalla</strong>: solo verás si cada envío salió o falló.</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2><span>4</span> Restaura tu app de SMS normal</h2>
+    <p>Al terminar los envíos, toca <strong>Restaurar app de SMS normal</strong> dentro de la misma pantalla para devolver el rol a Google Messages, Samsung Messages o tu app habitual.</p>
+  </section>
+
+  <aside class="status-card">
+    <strong>Privacidad y alcance de esta app</strong>
+    <ul>
+      <li><strong>Sin permiso de internet:</strong> el APK no declara <code>INTERNET</code>; nada sale hacia servidores externos.</li>
+      <li><strong>SMS entrantes protegidos:</strong> mientras tenga el rol activo, cualquier SMS que te llegue sí se guarda en tu bandeja normal y muestra notificación.</li>
+      <li><strong>Límite físico normal:</strong> cada destinatario conserva el SMS que recibe en su teléfono y tu operadora puede cobrar el envío según tu plan.</li>
+    </ul>
+  </aside>
+
+  <footer>Código abierto en GitHub · LienzosBolivia/Amigo-secreto</footer>
+</main>
+</body>
+</html>
