@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src https://api.sms-gate.app; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Amigo secreto · Prueba de SMS</title><link rel="stylesheet" href="style.css">
+</head>
+<body><main>
+  <header><span class="badge">AMIGO SECRETO · PASO 1</span><h1>Primero, probemos<br>un mensaje.</h1><p>Conecta tu Android y envía un SMS de prueba desde tu propia línea.</p></header>
+  <aside class="notice"><strong>Esta prueba deja el SMS en tu historial.</strong><p>SMSGate no permite eliminarlo automáticamente. Usa un texto de prueba, sin nombres del sorteo. Borrar los campos de esta página no borra los mensajes del teléfono ni de la pasarela.</p></aside>
+  <section><h2><span>1</span> Prepara tu teléfono</h2>
+    <ol><li>Descarga e instala el APK estable de SMS Gateway desde su proyecto oficial.</li><li>Concede el permiso de envío de SMS y activa <b>Cloud Server</b> en la app.</li><li>Mantén el teléfono con internet y cobertura celular. Copia aquí el usuario y contraseña que muestra la app.</li></ol>
+    <a class="link" href="https://github.com/capcom6/android-sms-gateway/releases/latest" target="_blank" rel="noopener noreferrer">Descargar app puente oficial ↗</a>
+  </section>
+  <form id="connection" autocomplete="off"><section>
+    <h2><span>2</span> Conecta la app puente</h2>
+    <label for="username">Usuario de SMSGate</label><input id="username" required autocomplete="off" autocapitalize="none" spellcheck="false">
+    <label for="password">Contraseña de SMSGate</label><input id="password" type="password" required autocomplete="off">
+    <p class="hint">Se usan solo en esta pestaña para conectar directamente con SMSGate. No se guardan en este sitio ni en GitHub. No compartas estas claves.</p>
+    <button id="connect" type="submit">Conectar teléfono</button>
+  </section></form>
+  <form id="message-form" autocomplete="off"><section>
+    <h2><span>3</span> Envía tu prueba</h2>
+    <label for="device">Teléfono conectado</label><select id="device" required disabled><option value="">Conecta primero tu app puente</option></select>
+    <label for="sim">SIM de envío</label><select id="sim"><option value="">Predeterminada del teléfono</option><option value="1">SIM 1</option><option value="2">SIM 2</option></select>
+    <label for="phone">Número del destinatario</label><input id="phone" type="tel" inputmode="tel" placeholder="70000000 o +59170000000" required>
+    <label for="message">Mensaje de prueba</label><textarea id="message" rows="3" maxlength="500" required placeholder="Hola, esta es una prueba de Amigo secreto."></textarea>
+    <p class="hint">Envío de SMS tradicional. El costo depende de tu operadora; un mensaje largo puede dividirse en varios SMS.</p>
+    <button id="send" type="submit" disabled>Enviar SMS de prueba</button>
+    <button id="check" type="button" class="secondary" disabled>Consultar estado del último envío</button>
+    <button id="new" type="button" class="secondary" hidden>Preparar otra prueba</button>
+  </section></form>
+  <p id="status" role="status" aria-live="polite">Pendiente de conexión.</p>
+  <button id="clear" type="button" class="text-button">Limpiar campos y desconectar</button>
+  <footer>El sorteo se incorporará después de verificar el envío y resolver la privacidad del historial.</footer>
+</main><script type="module" src="app.mjs"></script></body></html>
