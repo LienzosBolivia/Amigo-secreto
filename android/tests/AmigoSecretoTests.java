@@ -241,43 +241,54 @@ public final class AmigoSecretoTests {
     private static void testSmsPartTracker() {
         SmsPartTracker tracker = new SmsPartTracker();
 
-        // 1. Single-part success
+        // 1. Single-part success + duplicate callback from dual receivers ignored
         tracker.expect("s1", 1);
-        Outcome o1 = tracker.recordSentPart("s1", 1, true, -1, -1);
+        Outcome o1 = tracker.recordSentPart("s1", 0, 1, true, -1, -1);
         assertTrue(o1.shouldNotify() && o1.isSuccess(), "1-parte éxito notifica");
+        Outcome o1Dup = tracker.recordSentPart("s1", 0, 1, true, -1, -1);
+        assertTrue(!o1Dup.shouldNotify(), "1-parte duplicada se ignora");
 
-        // 2. Single-part failure
+        // 2. Single-part failure + duplicate ignored
         tracker.expect("f1", 1);
-        Outcome of1 = tracker.recordSentPart("f1", 1, false, 1, 21);
+        Outcome of1 = tracker.recordSentPart("f1", 0, 1, false, 1, 21);
         assertTrue(of1.shouldNotify() && !of1.isSuccess(), "1-parte fallo notifica");
         assertEquals(Integer.valueOf(1), Integer.valueOf(of1.getResultCode()), "resultCode fallo");
         assertEquals(Integer.valueOf(21), Integer.valueOf(of1.getRadioErrorCode()), "radioErrorCode fallo");
+        Outcome of1Dup = tracker.recordSentPart("f1", 0, 1, false, 1, 21);
+        assertTrue(!of1Dup.shouldNotify(), "1-parte fallo duplicado se ignora");
 
-        // 3. 2-part success (notifies only once on part 2)
+        // 3. 2-part success where partIndex 0 arrives twice; completes only on partIndex 1
         tracker.expect("m2", 2);
-        Outcome m2p0 = tracker.recordSentPart("m2", 2, true, -1, -1);
+        Outcome m2p0 = tracker.recordSentPart("m2", 0, 2, true, -1, -1);
         assertTrue(!m2p0.shouldNotify(), "2-partes parte 0 no notifica aún");
-        Outcome m2p1 = tracker.recordSentPart("m2", 2, true, -1, -1);
+        Outcome m2p0Dup = tracker.recordSentPart("m2", 0, 2, true, -1, -1);
+        assertTrue(!m2p0Dup.shouldNotify(), "2-partes parte 0 duplicada no completa prematuramente");
+        Outcome m2p1 = tracker.recordSentPart("m2", 1, 2, true, -1, -1);
         assertTrue(m2p1.shouldNotify() && m2p1.isSuccess(), "2-partes parte 1 sí notifica");
 
         // 4. 2-part fast-fail on part 0; late part 1 ignored
         tracker.expect("mf0", 2);
-        Outcome mf0 = tracker.recordSentPart("mf0", 2, false, 4, -1);
+        Outcome mf0 = tracker.recordSentPart("mf0", 0, 2, false, 4, -1);
         assertTrue(mf0.shouldNotify() && !mf0.isSuccess(), "2-partes falla rápido en parte 0");
-        Outcome mf0Late = tracker.recordSentPart("mf0", 2, true, -1, -1);
+        Outcome mf0Late = tracker.recordSentPart("mf0", 1, 2, true, -1, -1);
         assertTrue(!mf0Late.shouldNotify(), "Parte tardía tras fallo se ignora");
 
         // 5. 2-part part 0 ok, part 1 fails
         tracker.expect("mf1", 2);
-        Outcome mf1p0 = tracker.recordSentPart("mf1", 2, true, -1, -1);
+        Outcome mf1p0 = tracker.recordSentPart("mf1", 0, 2, true, -1, -1);
         assertTrue(!mf1p0.shouldNotify(), "mf1 parte 0 espera");
-        Outcome mf1p1 = tracker.recordSentPart("mf1", 2, false, 2, -1);
+        Outcome mf1p1 = tracker.recordSentPart("mf1", 1, 2, false, 2, -1);
         assertTrue(mf1p1.shouldNotify() && !mf1p1.isSuccess(), "mf1 parte 1 falla inmediatamente");
 
-        // 6. Timeout suppresses late callback
-        tracker.expect("t1", 1);
-        tracker.markTimedOut("t1");
-        Outcome t1Late = tracker.recordSentPart("t1", 1, true, -1, -1);
-        assertTrue(!t1Late.shouldNotify(), "Callback tardío después de timeout se ignora");
+        // 6. Late RESULT_OK arriving without cancel() still notifies success
+        tracker.expect("late1", 1);
+        Outcome lateOk = tracker.recordSentPart("late1", 0, 1, true, -1, -1);
+        assertTrue(lateOk.shouldNotify() && lateOk.isSuccess(), "Confirmación tardía sin cancel sí notifica");
+
+        // 7. Explicit cancel(oldSendId) suppresses stale callbacks from superseded attempts
+        tracker.expect("old1", 1);
+        tracker.cancel("old1");
+        Outcome oldLate = tracker.recordSentPart("old1", 0, 1, true, -1, -1);
+        assertTrue(!oldLate.shouldNotify(), "Callback tras cancel explícito se ignora");
     }
 }

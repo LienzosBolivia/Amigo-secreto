@@ -1,7 +1,9 @@
 package bo.lienzos.amigosecreto.core;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 public final class SmsPartTracker {
 
@@ -55,8 +57,8 @@ public final class SmsPartTracker {
 
     private static final class TrackState {
         final int partCount;
-        int sentCompleted;
-        boolean notifiedSent;
+        final Set<Integer> succeededParts = new HashSet<Integer>();
+        boolean notifiedFinal;
 
         TrackState(int partCount) {
             this.partCount = partCount;
@@ -72,7 +74,7 @@ public final class SmsPartTracker {
         tracking.put(sendId, new TrackState(Math.max(1, partCount)));
     }
 
-    public synchronized void markTimedOut(String sendId) {
+    public synchronized void cancel(String sendId) {
         if (sendId == null) {
             return;
         }
@@ -81,7 +83,7 @@ public final class SmsPartTracker {
             state = new TrackState(1);
             tracking.put(sendId, state);
         }
-        state.notifiedSent = true;
+        state.notifiedFinal = true;
     }
 
     public synchronized void clear() {
@@ -90,6 +92,7 @@ public final class SmsPartTracker {
 
     public synchronized Outcome recordSentPart(
             String sendId,
+            int partIndex,
             int partCount,
             boolean ok,
             int resultCode,
@@ -102,19 +105,23 @@ public final class SmsPartTracker {
             state = new TrackState(Math.max(1, partCount));
             tracking.put(sendId, state);
         }
-        if (state.notifiedSent) {
-            return new Outcome(false, false, resultCode, radioErrorCode, state.sentCompleted, state.partCount);
+        if (state.notifiedFinal) {
+            return new Outcome(false, false, resultCode, radioErrorCode, state.succeededParts.size(), state.partCount);
         }
 
-        state.sentCompleted++;
         if (!ok) {
-            state.notifiedSent = true;
-            return new Outcome(true, false, resultCode, radioErrorCode, state.sentCompleted, state.partCount);
+            state.notifiedFinal = true;
+            return new Outcome(true, false, resultCode, radioErrorCode, state.succeededParts.size(), state.partCount);
         }
-        if (state.sentCompleted >= state.partCount) {
-            state.notifiedSent = true;
-            return new Outcome(true, true, resultCode, radioErrorCode, state.sentCompleted, state.partCount);
+
+        int idx = partIndex >= 0 ? partIndex : state.succeededParts.size();
+        if (!state.succeededParts.add(Integer.valueOf(idx))) {
+            return new Outcome(false, false, resultCode, radioErrorCode, state.succeededParts.size(), state.partCount);
         }
-        return new Outcome(false, false, resultCode, radioErrorCode, state.sentCompleted, state.partCount);
+        if (state.succeededParts.size() >= state.partCount) {
+            state.notifiedFinal = true;
+            return new Outcome(true, true, resultCode, radioErrorCode, state.succeededParts.size(), state.partCount);
+        }
+        return new Outcome(false, false, resultCode, radioErrorCode, state.succeededParts.size(), state.partCount);
     }
 }

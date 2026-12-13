@@ -18,6 +18,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -47,15 +48,20 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
     private static final int REQ_PERMISSIONS = 1003;
     private static final long DRAW_SEND_INTERVAL_MS = 1500L;
     private static final long CLEANUP_DELAY_MS = 2500L;
-    private static final long SMS_SEND_TIMEOUT_MS = 20000L;
+    private static final long SMS_SEND_TIMEOUT_MS = 60000L;
+
+    private static final int ROW_PENDING = 0;
+    private static final int ROW_SENDING = 1;
+    private static final int ROW_CONFIRMED = 2;
+    private static final int ROW_UNCONFIRMED = 3;
+    private static final int ROW_FAILED = 4;
 
     private static final class DrawRowState {
         final Participant giver;
         String sendId;
         String preparedMessage;
         String statusText;
-        boolean failed;
-        boolean finished;
+        int state;
         TextView statusView;
         Button retryButton;
         Runnable timeoutRunnable;
@@ -65,8 +71,7 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
             this.sendId = sendId;
             this.preparedMessage = preparedMessage;
             this.statusText = "Pendiente";
-            this.failed = false;
-            this.finished = false;
+            this.state = ROW_PENDING;
         }
     }
 
@@ -80,6 +85,7 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
 
     private int selectedSimId = -1;
     private boolean testSending = false;
+    private int testState = ROW_PENDING;
     private String activeTestSendId = null;
     private String lastTestPhone = null;
 
@@ -137,13 +143,13 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
         @Override
         public void run() {
             int removed = SmsHistoryCleaner.getInstance().sweep(MainActivity.this);
-            if (!testSending && activeTestSendId != null && lastTestPhone != null) {
+            if (testState == ROW_CONFIRMED && lastTestPhone != null) {
                 String current = txtTestStatus.getText().toString();
                 if (current.contains("Verificando que no quede")) {
                     txtTestStatus.setText(
-                            "✓ SMS enviado a la red celular (" + lastTestPhone + ").\n"
+                            "✓ Confirmado por la red: el SMS salió correctamente (" + lastTestPhone + ").\n"
                                     + "Historial local verificado: no se conservó copia (limpieza adicional: " + removed + ").\n"
-                                    + "Confirma con el destinatario y revisa tu app Mensajes.");
+                                    + "Ya puedes despreocuparte: tu línea confirmó el envío.");
                 }
             }
             if (!drawRunning && !drawRows.isEmpty()) {
@@ -155,14 +161,18 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
     private final Runnable testTimeoutRunnable = new Runnable() {
         @Override
         public void run() {
-            if (!testSending || activeTestSendId == null) {
+            if (testState != ROW_SENDING || activeTestSendId == null) {
                 return;
             }
-            SmsStatusBus.getInstance().markTimedOut(activeTestSendId);
             testSending = false;
+            testState = ROW_UNCONFIRMED;
+            updateKeepScreenOn();
             refreshRoleState();
+            txtTestStatus.setTextColor(getColor(R.color.notice_text));
             txtTestStatus.setText(
-                    "Sin respuesta de la red tras 20 s. Revisa la SIM seleccionada y verifica con el destinatario antes de repetir.");
+                    "⏳ El teléfono entregó el SMS a la red (" + lastTestPhone + "), pero la operadora aún no confirmó tras 60 s.\n"
+                            + "Es posible que ya se haya enviado: verifica con el destinatario antes de enviar otro para evitar doble cobro.\n"
+                            + "Si llega la confirmación de la red, este estado se actualizará solo a ✓ Confirmado.");
         }
     };
 
@@ -176,6 +186,8 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        SmsStatusBus.getInstance().ensureRegistered(this);
+        SmsStatusBus.getInstance().setListener(this);
         setContentView(R.layout.activity_main);
         applySystemBarInsets();
         bindViews();
@@ -190,6 +202,7 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
     @Override
     protected void onResume() {
         super.onResume();
+        SmsStatusBus.getInstance().ensureRegistered(this);
         SmsStatusBus.getInstance().setListener(this);
         refreshRoleState();
         refreshSimOptions();
@@ -198,11 +211,29 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         SmsStatusBus.getInstance().setListener(null);
         SmsStatusBus.getInstance().clear();
         SmsHistoryCleaner.getInstance().clearSession();
         wipeDrawMessagesFromMemory();
         super.onDestroy();
+    }
+
+    private boolean hasAnySendingDrawRow() {
+        for (int i = 0; i < drawRows.size(); i++) {
+            if (drawRows.get(i).state == ROW_SENDING) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void updateKeepScreenOn() {
+        if (testSending || drawRunning || hasAnySendingDrawRow()) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
     }
 
     @Override
@@ -659,6 +690,7 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
             return;
         }
         if (!SmsRoleHelper.isDefaultSmsApp(this)) {
+            txtTestStatus.setTextColor(getColor(R.color.error_text));
             txtTestStatus.setText("Activa primero el rol SMS temporal arriba para poder enviar sin historial.");
             return;
         }
@@ -670,20 +702,29 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
         try {
             normalizedPhone = PhoneNormalizer.normalize(rawPhone);
         } catch (IllegalArgumentException e) {
+            txtTestStatus.setTextColor(getColor(R.color.error_text));
             txtTestStatus.setText(e.getMessage());
             return;
         }
 
         if (rawMsg.isEmpty()) {
+            txtTestStatus.setTextColor(getColor(R.color.error_text));
             txtTestStatus.setText("Escribe el mensaje de prueba.");
             return;
+        }
+
+        if (activeTestSendId != null) {
+            SmsStatusBus.getInstance().cancel(activeTestSendId);
         }
 
         String sendId = "test-" + UUID.randomUUID().toString();
         activeTestSendId = sendId;
         lastTestPhone = normalizedPhone;
         testSending = true;
+        testState = ROW_SENDING;
+        updateKeepScreenOn();
         refreshRoleState();
+        txtTestStatus.setTextColor(getColor(R.color.text_primary));
         txtTestStatus.setText("Enviando SMS de prueba a " + normalizedPhone + "…");
 
         try {
@@ -691,24 +732,29 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
                     this, sendId, normalizedPhone, rawMsg, selectedSimId);
             txtTestStatus.setText(
                     "Enviando por " + receipt.getSimLabel() + " (" + receipt.getPartCount()
-                            + " SMS) a " + normalizedPhone + "…");
+                            + " SMS) a " + normalizedPhone + "…\nEsperando confirmación de tu operadora (hasta 60 s).");
             handler.removeCallbacks(testTimeoutRunnable);
             handler.postDelayed(testTimeoutRunnable, SMS_SEND_TIMEOUT_MS);
         } catch (Exception e) {
             handler.removeCallbacks(testTimeoutRunnable);
             testSending = false;
+            testState = ROW_FAILED;
             activeTestSendId = null;
+            updateKeepScreenOn();
             refreshRoleState();
-            txtTestStatus.setText("No se pudo enviar: " + e.getMessage());
+            txtTestStatus.setTextColor(getColor(R.color.error_text));
+            txtTestStatus.setText("✗ No se pudo enviar: " + e.getMessage());
         }
     }
 
     private void sweepHistoryNow() {
         if (!SmsRoleHelper.isDefaultSmsApp(this)) {
+            txtTestStatus.setTextColor(getColor(R.color.error_text));
             txtTestStatus.setText("Para verificar o limpiar el historial debes tener activo el rol SMS temporal.");
             return;
         }
         int removed = SmsHistoryCleaner.getInstance().sweep(this);
+        txtTestStatus.setTextColor(getColor(R.color.text_primary));
         txtTestStatus.setText(
                 "Revisión completada: " + removed + " registro(s) eliminado(s) del historial local.\n"
                         + "(0 significa que Android ya evitó guardarlo en el historial.)");
@@ -718,10 +764,16 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
         if (testSending) {
             return;
         }
+        if (activeTestSendId != null) {
+            SmsStatusBus.getInstance().cancel(activeTestSendId);
+        }
+        handler.removeCallbacks(testTimeoutRunnable);
         inputTestPhone.setText("");
         inputTestMessage.setText("");
         activeTestSendId = null;
         lastTestPhone = null;
+        testState = ROW_PENDING;
+        txtTestStatus.setTextColor(getColor(R.color.text_primary));
         txtTestStatus.setText(SmsRoleHelper.isDefaultSmsApp(this)
                 ? "Campos limpiados. Rol SMS activo y listo para probar."
                 : getString(R.string.status_idle));
@@ -1049,6 +1101,13 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
             return;
         }
 
+        for (int i = 0; i < drawRows.size(); i++) {
+            DrawRowState oldRow = drawRows.get(i);
+            cancelRowTimeout(oldRow);
+            if (oldRow.sendId != null) {
+                SmsStatusBus.getInstance().cancel(oldRow.sendId);
+            }
+        }
         drawRows.clear();
         drawResultsContainer.removeAllViews();
 
@@ -1065,6 +1124,7 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
 
         drawRunning = true;
         drawActiveIndex = 0;
+        updateKeepScreenOn();
         refreshParticipantsUi();
         txtDrawStatus.setText("Sorteo generado en memoria. Iniciando envío 1/" + drawRows.size() + "…");
         dispatchCurrentDrawSms();
@@ -1109,7 +1169,7 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
         retryBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                retryFailedDrawRow(row);
+                onRetryButtonClicked(row);
             }
         });
 
@@ -1121,6 +1181,29 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
         drawResultsContainer.addView(box);
     }
 
+    private void onRetryButtonClicked(final DrawRowState row) {
+        if (row.state == ROW_FAILED) {
+            executeRowRetry(row);
+        } else if (row.state == ROW_UNCONFIRMED) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Posible envío duplicado")
+                    .setMessage("Tu teléfono ya entregó este SMS a la operadora y aún podría haberse enviado.\n\n"
+                            + "Si lo reenvías sin confirmar antes con " + row.giver.getName()
+                            + ", podría llegarle dos veces y cobrarse otro SMS (Bs. 0,20).\n\n"
+                            + "¿Seguro que deseas reenviarlo?")
+                    .setPositiveButton("Sí, reenviar ahora", new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface dialog, int which) {
+                            if (row.state == ROW_UNCONFIRMED) {
+                                executeRowRetry(row);
+                            }
+                        }
+                    })
+                    .setNegativeButton("Cancelar", null)
+                    .show();
+        }
+    }
+
     private void dispatchCurrentDrawSms() {
         if (!drawRunning || drawActiveIndex < 0 || drawActiveIndex >= drawRows.size()) {
             finishDrawQueue();
@@ -1129,19 +1212,22 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
 
         final int rowIndex = drawActiveIndex;
         final DrawRowState row = drawRows.get(rowIndex);
-        updateRowUi(row, "Enviando…", false);
+        row.state = ROW_SENDING;
+        updateKeepScreenOn();
+        updateRowUi(row, "Enviando…");
 
         try {
             SmsSender.SendReceipt receipt = SmsSender.sendSms(
                     this, row.sendId, row.giver.getPhone(), row.preparedMessage, selectedSimId);
-            updateRowUi(row, "Enviando por " + receipt.getSimLabel() + " (" + receipt.getPartCount() + " SMS)…", false);
+            updateRowUi(row, "Enviando por " + receipt.getSimLabel() + " (" + receipt.getPartCount()
+                    + " SMS)… esperando confirmación de la red");
             armRowTimeout(row, rowIndex);
             updateDrawSummaryStatus(-1);
         } catch (Exception e) {
             cancelRowTimeout(row);
-            row.finished = true;
-            row.failed = true;
-            updateRowUi(row, "Error: " + e.getMessage(), true);
+            row.state = ROW_FAILED;
+            updateKeepScreenOn();
+            updateRowUi(row, "✗ No enviado: " + e.getMessage());
             updateDrawSummaryStatus(-1);
             scheduleNextDrawStep();
         }
@@ -1149,24 +1235,24 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
 
     private void armRowTimeout(final DrawRowState row, final int rowIndex) {
         cancelRowTimeout(row);
-        if (row.finished) {
+        if (row.state != ROW_SENDING) {
             return;
         }
         row.timeoutRunnable = new Runnable() {
             @Override
             public void run() {
-                if (row.finished) {
+                if (row.state != ROW_SENDING) {
                     return;
                 }
-                SmsStatusBus.getInstance().markTimedOut(row.sendId);
-                row.finished = true;
-                row.failed = true;
+                row.state = ROW_UNCONFIRMED;
                 row.timeoutRunnable = null;
-                updateRowUi(row, "Sin respuesta de la red tras 20 s (revisa si llegó antes de reintentar)", true);
+                updateRowUi(row,
+                        "⏳ Enviado al teléfono — la red aún no confirma (60 s). Si llega la confirmación se actualizará solo. No reenvíes sin consultar antes para evitar doble cobro.");
+                updateKeepScreenOn();
                 updateDrawSummaryStatus(-1);
                 if (drawRunning && drawActiveIndex == rowIndex) {
                     scheduleNextDrawStep();
-                } else if (!drawRunning && allDrawRowsFinished()) {
+                } else if (!drawRunning && allDrawRowsResolved()) {
                     handler.removeCallbacks(cleanupSweepRunnable);
                     handler.postDelayed(cleanupSweepRunnable, CLEANUP_DELAY_MS);
                 }
@@ -1195,23 +1281,25 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
     private void finishDrawQueue() {
         drawRunning = false;
         drawActiveIndex = -1;
+        updateKeepScreenOn();
         refreshParticipantsUi();
         updateDrawSummaryStatus(-1);
         handler.removeCallbacks(cleanupSweepRunnable);
         handler.postDelayed(cleanupSweepRunnable, CLEANUP_DELAY_MS);
     }
 
-    private boolean allDrawRowsFinished() {
+    private boolean allDrawRowsResolved() {
         for (int i = 0; i < drawRows.size(); i++) {
-            if (!drawRows.get(i).finished) {
+            int st = drawRows.get(i).state;
+            if (st == ROW_PENDING || st == ROW_SENDING) {
                 return false;
             }
         }
         return !drawRows.isEmpty();
     }
 
-    private void retryFailedDrawRow(DrawRowState row) {
-        if (!row.failed || row.preparedMessage == null) {
+    private void executeRowRetry(DrawRowState row) {
+        if ((row.state != ROW_FAILED && row.state != ROW_UNCONFIRMED) || row.preparedMessage == null) {
             return;
         }
         if (!SmsRoleHelper.isDefaultSmsApp(this)) {
@@ -1219,34 +1307,56 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
             return;
         }
         cancelRowTimeout(row);
+        if (row.sendId != null) {
+            SmsStatusBus.getInstance().cancel(row.sendId);
+        }
         row.sendId = "draw-" + UUID.randomUUID().toString();
-        row.failed = false;
-        row.finished = false;
-        updateRowUi(row, "Reintentando…", false);
+        row.state = ROW_SENDING;
+        updateKeepScreenOn();
+        updateRowUi(row, "Reintentando…");
 
         int rowIndex = drawRows.indexOf(row);
         try {
             SmsSender.SendReceipt receipt = SmsSender.sendSms(
                     this, row.sendId, row.giver.getPhone(), row.preparedMessage, selectedSimId);
-            updateRowUi(row, "Reintentando por " + receipt.getSimLabel() + " (" + receipt.getPartCount() + " SMS)…", false);
+            updateRowUi(row, "Reintentando por " + receipt.getSimLabel() + " (" + receipt.getPartCount()
+                    + " SMS)… esperando confirmación de la red");
             armRowTimeout(row, rowIndex);
         } catch (Exception e) {
             cancelRowTimeout(row);
-            row.failed = true;
-            row.finished = true;
-            updateRowUi(row, "Error: " + e.getMessage(), true);
+            row.state = ROW_FAILED;
+            updateKeepScreenOn();
+            updateRowUi(row, "✗ No enviado: " + e.getMessage());
         }
         updateDrawSummaryStatus(-1);
     }
 
-    private void updateRowUi(DrawRowState row, String text, boolean showRetry) {
+    private void updateRowUi(DrawRowState row, String text) {
         row.statusText = text;
         if (row.statusView != null) {
             row.statusView.setText(text);
-            row.statusView.setTextColor(getColor(showRetry ? R.color.error_text : R.color.text_secondary));
+            int colorRes;
+            if (row.state == ROW_CONFIRMED) {
+                colorRes = R.color.btn_primary;
+            } else if (row.state == ROW_UNCONFIRMED) {
+                colorRes = R.color.notice_text;
+            } else if (row.state == ROW_FAILED) {
+                colorRes = R.color.error_text;
+            } else {
+                colorRes = R.color.text_secondary;
+            }
+            row.statusView.setTextColor(getColor(colorRes));
         }
         if (row.retryButton != null) {
-            row.retryButton.setVisibility(showRetry ? View.VISIBLE : View.GONE);
+            if (row.state == ROW_UNCONFIRMED) {
+                row.retryButton.setText("Reenviar…");
+                row.retryButton.setVisibility(View.VISIBLE);
+            } else if (row.state == ROW_FAILED) {
+                row.retryButton.setText("Reintentar");
+                row.retryButton.setVisibility(View.VISIBLE);
+            } else {
+                row.retryButton.setVisibility(View.GONE);
+            }
         }
     }
 
@@ -1257,42 +1367,47 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
                     : "Listo para sortear entre " + participants.size() + " participantes.");
             return;
         }
-        int sent = 0;
-        int delivered = 0;
+        int confirmed = 0;
+        int unconfirmed = 0;
         int failed = 0;
-        int pending = 0;
+        int inProgress = 0;
         for (int i = 0; i < drawRows.size(); i++) {
-            DrawRowState r = drawRows.get(i);
-            if (r.failed) {
+            int st = drawRows.get(i).state;
+            if (st == ROW_CONFIRMED) {
+                confirmed++;
+            } else if (st == ROW_UNCONFIRMED) {
+                unconfirmed++;
+            } else if (st == ROW_FAILED) {
                 failed++;
-            } else if ("Entregado".equals(r.statusText)) {
-                delivered++;
-                sent++;
-            } else if (r.finished) {
-                sent++;
             } else {
-                pending++;
+                inProgress++;
             }
         }
         StringBuilder sb = new StringBuilder();
         sb.append(drawRunning ? "Enviando sorteo… " : "Sorteo procesado: ");
-        sb.append(sent).append("/").append(drawRows.size()).append(" enviados");
-        if (delivered > 0) {
-            sb.append(" (").append(delivered).append(" entregados)");
+        sb.append(confirmed).append("/").append(drawRows.size()).append(" confirmados");
+        if (unconfirmed > 0) {
+            sb.append(", ").append(unconfirmed).append(" sin confirmar aún");
         }
         if (failed > 0) {
             sb.append(", ").append(failed).append(" con error");
         }
-        if (pending > 0) {
-            sb.append(", ").append(pending).append(" en curso");
+        if (inProgress > 0) {
+            sb.append(", ").append(inProgress).append(" en curso");
         }
         sb.append(".");
-        if (!drawRunning && pending == 0 && failed == 0) {
-            sb.append("\nTodos los SMS salieron sin quedar en el historial local.");
-            if (sweptCount >= 0) {
-                sb.append(" (Limpieza adicional: ").append(sweptCount).append(").");
+        if (!drawRunning && inProgress == 0) {
+            if (failed == 0 && unconfirmed == 0) {
+                sb.append("\nTodos los SMS fueron confirmados por la red sin quedar en el historial local.");
+                if (sweptCount >= 0) {
+                    sb.append(" (Limpieza adicional: ").append(sweptCount).append(").");
+                }
+                sb.append("\nYa puedes limpiar la memoria o restaurar tu app de SMS normal.");
+            } else if (unconfirmed > 0 && failed == 0) {
+                sb.append("\nLos SMS pendientes ya fueron entregados al teléfono; espera confirmación de la red o consulta con el participante antes de usar \"Reenviar…\".");
+            } else if (failed > 0) {
+                sb.append("\nLos marcados con error NO se enviaron: puedes usar \"Reintentar\" con seguridad.");
             }
-            sb.append("\nYa puedes limpiar la memoria o restaurar tu app de SMS normal.");
         }
         txtDrawStatus.setText(sb.toString());
     }
@@ -1310,6 +1425,7 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
         drawResultsContainer.removeAllViews();
         SmsHistoryCleaner.getInstance().clearSession();
         SmsStatusBus.getInstance().clear();
+        updateKeepScreenOn();
         txtDrawStatus.setText("Sorteo y registros temporales eliminados de la memoria.");
     }
 
@@ -1337,17 +1453,26 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
     @Override
     public void onSentResult(String sendId, boolean success, String errorMessage) {
         if (sendId.equals(activeTestSendId)) {
+            if (testState == ROW_CONFIRMED) {
+                return;
+            }
             handler.removeCallbacks(testTimeoutRunnable);
             testSending = false;
-            refreshRoleState();
             if (success) {
+                testState = ROW_CONFIRMED;
+                txtTestStatus.setTextColor(getColor(R.color.btn_primary));
                 txtTestStatus.setText(
-                        "✓ SMS enviado a la red celular (" + lastTestPhone + "). Verificando que no quede en el historial…");
+                        "✓ Confirmado por la red: el SMS salió correctamente (" + lastTestPhone
+                                + ").\nVerificando que no quede copia en el historial…");
                 handler.removeCallbacks(cleanupSweepRunnable);
                 handler.postDelayed(cleanupSweepRunnable, CLEANUP_DELAY_MS);
             } else {
-                txtTestStatus.setText("No se pudo enviar: " + errorMessage);
+                testState = ROW_FAILED;
+                txtTestStatus.setTextColor(getColor(R.color.error_text));
+                txtTestStatus.setText("✗ No se envió (error confirmado): " + errorMessage);
             }
+            updateKeepScreenOn();
+            refreshRoleState();
             return;
         }
 
@@ -1355,23 +1480,24 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
             DrawRowState row = drawRows.get(i);
             if (sendId.equals(row.sendId)) {
                 cancelRowTimeout(row);
-                if (row.finished) {
+                if (row.state == ROW_CONFIRMED) {
                     return;
                 }
-                row.finished = true;
+                boolean shouldAdvanceQueue = (drawRunning && i == drawActiveIndex && row.state == ROW_SENDING);
                 if (success) {
-                    row.failed = false;
+                    row.state = ROW_CONFIRMED;
                     // Cero spoilers: borramos el texto de memoria en cuanto salió
                     row.preparedMessage = null;
-                    updateRowUi(row, "✓ Enviado", false);
+                    updateRowUi(row, "✓ Enviado (confirmado por la red)");
                 } else {
-                    row.failed = true;
-                    updateRowUi(row, "Error: " + errorMessage, true);
+                    row.state = ROW_FAILED;
+                    updateRowUi(row, "✗ No enviado: " + errorMessage);
                 }
+                updateKeepScreenOn();
                 updateDrawSummaryStatus(-1);
-                if (drawRunning && i == drawActiveIndex) {
+                if (shouldAdvanceQueue) {
                     scheduleNextDrawStep();
-                } else if (!drawRunning && allDrawRowsFinished()) {
+                } else if (!drawRunning && allDrawRowsResolved()) {
                     handler.removeCallbacks(cleanupSweepRunnable);
                     handler.postDelayed(cleanupSweepRunnable, CLEANUP_DELAY_MS);
                 }
@@ -1394,8 +1520,8 @@ public class MainActivity extends Activity implements SmsStatusBus.Listener {
         }
         for (int i = 0; i < drawRows.size(); i++) {
             DrawRowState row = drawRows.get(i);
-            if (sendId.equals(row.sendId) && !row.failed) {
-                updateRowUi(row, "Entregado", false);
+            if (sendId.equals(row.sendId) && row.state == ROW_CONFIRMED) {
+                updateRowUi(row, "✓ Entregado");
                 updateDrawSummaryStatus(-1);
                 return;
             }

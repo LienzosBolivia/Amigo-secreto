@@ -86,7 +86,11 @@
 
         <receiver
             android:name=".SmsStatusReceiver"
-            android:exported="false" />
+            android:exported="false">
+            <intent-filter>
+                <action android:name="bo.lienzos.amigosecreto.ACTION_SMS_SENT" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

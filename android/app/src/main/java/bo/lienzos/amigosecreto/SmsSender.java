@@ -9,6 +9,7 @@ import android.os.Build;
 import android.telephony.SmsManager;
 import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
+import android.telephony.TelephonyManager;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -110,12 +111,8 @@ public final class SmsSender {
     public static SimOption resolveEffectiveSim(Context context, int requestedSubscriptionId) {
         List<SimOption> hardwareSims = queryHardwareSims(context);
         if (requestedSubscriptionId != -1) {
-            for (int i = 0; i < hardwareSims.size(); i++) {
-                if (hardwareSims.get(i).getSubscriptionId() == requestedSubscriptionId) {
-                    return hardwareSims.get(i);
-                }
-            }
-            return new SimOption(requestedSubscriptionId, "SIM seleccionada");
+            SimOption matched = findSimById(hardwareSims, requestedSubscriptionId);
+            return matched != null ? matched : new SimOption(requestedSubscriptionId, "SIM seleccionada");
         }
 
         if (hardwareSims.size() == 1) {
@@ -123,18 +120,53 @@ public final class SmsSender {
         }
 
         if (hardwareSims.size() > 1) {
-            int defaultSmsSubId = SubscriptionManager.getDefaultSmsSubscriptionId();
-            if (defaultSmsSubId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
-                for (int i = 0; i < hardwareSims.size(); i++) {
-                    if (hardwareSims.get(i).getSubscriptionId() == defaultSmsSubId) {
-                        return hardwareSims.get(i);
+            int[] candidateDefaults = new int[]{
+                    SubscriptionManager.getDefaultSmsSubscriptionId(),
+                    SubscriptionManager.getDefaultSubscriptionId(),
+                    SubscriptionManager.getDefaultVoiceSubscriptionId()
+            };
+            for (int i = 0; i < candidateDefaults.length; i++) {
+                int subId = candidateDefaults[i];
+                if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                    SimOption matched = findSimById(hardwareSims, subId);
+                    if (matched != null) {
+                        return matched;
                     }
+                }
+            }
+            for (int i = 0; i < hardwareSims.size(); i++) {
+                SimOption sim = hardwareSims.get(i);
+                if (hasRegisteredNetworkOperator(context, sim.getSubscriptionId())) {
+                    return sim;
                 }
             }
             return hardwareSims.get(0);
         }
 
         return new SimOption(-1, "SIM predeterminada");
+    }
+
+    private static SimOption findSimById(List<SimOption> sims, int subId) {
+        for (int i = 0; i < sims.size(); i++) {
+            if (sims.get(i).getSubscriptionId() == subId) {
+                return sims.get(i);
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasRegisteredNetworkOperator(Context context, int subscriptionId) {
+        try {
+            TelephonyManager tm = (TelephonyManager) context.getSystemService(Context.TELEPHONY_SERVICE);
+            if (tm == null) {
+                return false;
+            }
+            TelephonyManager subTm = tm.createForSubscriptionId(subscriptionId);
+            String op = subTm != null ? subTm.getNetworkOperator() : null;
+            return op != null && !op.trim().isEmpty();
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     public static SendReceipt sendSms(
@@ -150,6 +182,8 @@ public final class SmsSender {
         if (context.checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
             throw new IllegalStateException("Falta el permiso SEND_SMS.");
         }
+
+        SmsStatusBus.getInstance().ensureRegistered(context);
 
         SimOption effectiveSim = resolveEffectiveSim(context, subscriptionId);
         SmsManager smsManager = resolveSmsManager(context, effectiveSim.getSubscriptionId());
@@ -199,16 +233,21 @@ public final class SmsSender {
             String sendId,
             int partIndex,
             int partCount) {
+        Context appContext = context.getApplicationContext();
         int reqCode = REQUEST_CODE_SEQ.getAndIncrement();
-        Intent intent = new Intent(context, SmsStatusReceiver.class);
-        intent.setAction("bo.lienzos.amigosecreto.SMS_STATUS." + reqCode);
+        Intent intent = new Intent(SmsStatusReceiver.INTENT_ACTION_SENT);
+        intent.setPackage(appContext.getPackageName());
+        intent.putExtra(SmsStatusReceiver.EXTRA_SESSION_TOKEN, SmsStatusBus.getInstance().getSessionToken());
         intent.putExtra(SmsStatusReceiver.EXTRA_ACTION_TYPE, actionType);
         intent.putExtra(SmsStatusReceiver.EXTRA_SEND_ID, sendId);
         intent.putExtra(SmsStatusReceiver.EXTRA_PART_INDEX, partIndex);
         intent.putExtra(SmsStatusReceiver.EXTRA_PART_COUNT, partCount);
 
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE;
-        return PendingIntent.getBroadcast(context, reqCode, intent, flags);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            flags |= PendingIntent.FLAG_MUTABLE;
+        }
+        return PendingIntent.getBroadcast(appContext, reqCode, intent, flags);
     }
 
     @SuppressWarnings("deprecation")
