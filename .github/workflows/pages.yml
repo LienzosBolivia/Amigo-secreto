@@ -18,13 +18,16 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Ejecutar pruebas web
+        run: node --test tests/web.test.mjs
       - name: Compilar, probar y verificar APK
         run: bash android/build-apk.sh
       - uses: actions/configure-pages@v5
       - name: Preparar página
         run: |
           mkdir -p _site/downloads
-          cp index.html style.css .nojekyll _site/
+          cp index.html style.css participantes.json .nojekyll _site/
+          cp -r web _site/web
           cp downloads/amigo-secreto.apk downloads/amigo-secreto.apk.sha256 _site/downloads/
       - uses: actions/upload-pages-artifact@v3
         with:

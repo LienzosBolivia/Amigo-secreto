@@ -3,65 +3,180 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Sorteo de Amigo Secreto con enlaces privados cifrados para WhatsApp y alternativa offline en app Android por SMS.">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>Amigo secreto · App Android</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Amigo Secreto · Sorteo secreto sin spoilers</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2323583F'/%3E%3Ccircle cx='32' cy='32' r='14' fill='%23B8862B'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
+  <script type="module" src="web/app.mjs"></script>
 </head>
 <body>
 <main>
-  <header>
-    <span class="badge">AMIGO SECRETO · APP ANDROID</span>
-    <h1>Sorteo por SMS,<br>sin dejar rastro en tu historial.</h1>
-    <p>Envía el amigo secreto directo desde tu propia línea Android, sin servidores puente ni apps externas y sin guardar copias enviadas en Mensajes.</p>
-  </header>
 
-  <section>
-    <h2><span>1</span> Descarga e instala la app</h2>
-    <p>Esta app reemplaza el puente web por una aplicación nativa para Android (8.0 o superior) que funciona <strong>100% sin conexión a internet</strong> y hace todo en tu teléfono.</p>
-    <a class="download-btn" href="downloads/amigo-secreto.apk" download="amigo-secreto.apk">Descargar Amigo Secreto v1.0.2 (APK)</a>
-    <a class="link" href="downloads/amigo-secreto.apk.sha256">Ver suma SHA-256 del APK</a>
-    <p class="hint">Al abrir el archivo descargado, Android te pedirá permitir instalaciones desde tu navegador o gestor de archivos.</p>
+  <!-- Vista exclusiva para participante con enlace secreto (?r=...) -->
+  <section id="view-reveal" class="reveal-shell" aria-live="polite" hidden>
+    <article id="reveal-card" class="reveal-card">
+      <p id="reveal-event" class="eyebrow">AMIGO SECRETO</p>
+      <h1 id="reveal-greeting" class="reveal-greeting">Hola</h1>
+
+      <div id="reveal-valid-wrap">
+        <div class="envelope-stage" aria-hidden="true">
+          <svg class="envelope-svg" viewBox="0 0 120 84" width="120" height="84" fill="none">
+            <rect x="6" y="12" width="108" height="64" rx="10" fill="#FAFBF7" stroke="#C9D8C1" stroke-width="2.5" />
+            <path d="M8 17L60 51L112 17" stroke="#23583F" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="60" cy="49" r="11" fill="#B8862B" />
+            <path d="M56 49.5L59 52.5L65 46" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
+
+        <p class="reveal-lead">Este enlace es personal y cifrado. Cuando estés listo para ver a quién le regalas, toca el botón:</p>
+
+        <button id="btn-reveal-toggle" type="button" class="btn-primary reveal-btn">Descubrir mi Amigo Secreto</button>
+
+        <div id="reveal-box" class="reveal-box" aria-hidden="true">
+          <span class="reveal-caption">Tu Amigo Secreto es:</span>
+          <strong id="reveal-name" class="reveal-name"></strong>
+          <p id="reveal-note" class="reveal-note" hidden></p>
+          <p class="reveal-privacy">Guarda el secreto. Solo tú tienes este enlace.</p>
+        </div>
+      </div>
+
+      <div id="reveal-error" class="notice" hidden>
+        <strong>No se pudo abrir este enlace secreto</strong>
+        <p>El enlace está incompleto o fue modificado. Pide al organizador que te envíe tu enlace completo de nuevo.</p>
+        <button id="btn-error-home" type="button" class="btn-secondary">Ir a la página principal</button>
+      </div>
+    </article>
   </section>
 
-  <section>
-    <h2><span>2</span> Activa el rol temporal de SMS</h2>
-    <p>Para que Android no escriba los SMS enviados en el historial ni aparezcan en Google Messages / Samsung Messages, la app solicita temporalmente el <strong>rol oficial de SMS (<code>ROLE_SMS</code>)</strong>.</p>
-    <details>
-      <summary>¿Android 13, 14, 15 o 16 bloquea la configuración restringida?</summary>
-      <ol>
-        <li>Dentro de la app, toca <strong>¿Configuración restringida? Abrir info de la app</strong> (o ve a <em>Ajustes → Aplicaciones → Amigo Secreto</em>).</li>
-        <li>Toca el menú de tres puntos (<strong>⋮</strong>) arriba a la derecha.</li>
-        <li>Elige <strong>Permitir configuración restringida</strong> y confirma con tu huella o PIN.</li>
-        <li>Vuelve a Amigo Secreto y toca <strong>Activar rol SMS temporal</strong>.</li>
-      </ol>
-    </details>
-  </section>
+  <!-- Vista principal pública (sin parámetro ?r=...) -->
+  <div id="view-home">
+    <header class="hero">
+      <p class="eyebrow">AMIGO SECRETO · SORTEO SIN SPOILERS</p>
+      <h1>Tu Amigo Secreto, en un enlace privado.</h1>
+      <p class="hero-copy">Cada persona abre únicamente su enlace secreto para saber a quién le regala, sin apps raras ni historial visible en el teléfono del organizador.</p>
+    </header>
 
-  <section>
-    <h2><span>3</span> Prueba primero 1 mensaje y luego sortea</h2>
-    <ol>
-      <li>En la pestaña <strong>Prueba 1 SMS</strong>, envía un mensaje de prueba a un número de confianza y confirma que llegó y que <strong>no</strong> aparece en tu app normal de Mensajes.</li>
-      <li>Pasa a la pestaña <strong>Sorteo</strong>, agrega a los participantes (o pega una lista rápida), añade restricciones opcionales (por ejemplo, parejas) y toca <strong>Sortear y enviar SMS</strong>.</li>
-      <li>Los emparejamientos se crean al azar en memoria y <strong>nunca se muestran en pantalla</strong>: solo verás si cada envío salió o falló.</li>
-    </ol>
-  </section>
+    <section aria-labelledby="heading-paste">
+      <h2 id="heading-paste"><span>1</span> ¿Recibiste un enlace o código?</h2>
+      <p>Normalmente basta con tocar el enlace que te llegó por WhatsApp. Si lo copiaste aparte, pégalo aquí para abrir tu tarjeta secreta:</p>
+      <form id="form-paste-link" class="stack-form">
+        <label for="input-paste-link" class="field-label">Enlace o mensaje secreto</label>
+        <input id="input-paste-link" type="text" autocomplete="off" placeholder="Pega aquí tu enlace ?r=… o el mensaje completo">
+        <button id="btn-open-link" type="submit" class="btn-primary">Ver mi Amigo Secreto</button>
+        <p id="paste-error" class="error-msg" role="alert" hidden></p>
+      </form>
+    </section>
 
-  <section>
-    <h2><span>4</span> Restaura tu app de SMS normal</h2>
-    <p>Al terminar los envíos, toca <strong>Restaurar app de SMS normal</strong> dentro de la misma pantalla para devolver el rol a Google Messages, Samsung Messages o tu app habitual.</p>
-  </section>
+    <section aria-labelledby="heading-apk">
+      <h2 id="heading-apk"><span>2</span> Alternativa offline: App Android por SMS</h2>
+      <p>Si prefieres hacer el sorteo por mensajes de texto (SMS) directos desde tu línea en Android 8.0 o superior, <strong>100% sin internet</strong> y sin guardar copias enviadas:</p>
+      <a class="download-btn" href="downloads/amigo-secreto.apk" download="amigo-secreto.apk">Descargar Amigo Secreto v1.0.2 (APK)</a>
+      <a class="link" href="downloads/amigo-secreto.apk.sha256">Ver suma SHA-256 del APK</a>
+      <p class="hint">Al abrir el archivo descargado, Android te pedirá permitir instalaciones desde tu navegador o gestor de archivos.</p>
+      <details>
+        <summary>¿Android 13, 14, 15 o 16 bloquea la configuración restringida?</summary>
+        <ol>
+          <li>Dentro de la app, toca <strong>¿Configuración restringida? Abrir info de la app</strong> (o ve a <em>Ajustes → Aplicaciones → Amigo Secreto</em>).</li>
+          <li>Toca el menú de tres puntos (<strong>⋮</strong>) arriba a la derecha.</li>
+          <li>Elige <strong>Permitir configuración restringida</strong> y confirma con tu huella o PIN.</li>
+          <li>Vuelve a Amigo Secreto y toca <strong>Activar rol SMS temporal</strong>.</li>
+        </ol>
+      </details>
+    </section>
 
-  <aside class="status-card">
-    <strong>Privacidad y alcance de esta app</strong>
-    <ul>
-      <li><strong>Sin permiso de internet:</strong> el APK no declara <code>INTERNET</code>; nada sale hacia servidores externos.</li>
-      <li><strong>SMS entrantes protegidos:</strong> mientras tenga el rol activo, cualquier SMS que te llegue sí se guarda en tu bandeja normal y muestra notificación.</li>
-      <li><strong>Límite físico normal:</strong> cada destinatario conserva el SMS que recibe en su teléfono y tu operadora puede cobrar el envío según tu plan.</li>
-    </ul>
-  </aside>
+    <!-- Apartado escondido del organizador (5 toques en el pie o #organizador) -->
+    <section id="panel-admin" class="admin-panel" aria-labelledby="heading-admin" hidden>
+      <div class="admin-header">
+        <div>
+          <p class="eyebrow">MODO ORGANIZADOR</p>
+          <h2 id="heading-admin" class="admin-title">Panel del organizador</h2>
+        </div>
+        <button id="btn-hide-admin" type="button" class="btn-ghost">Ocultar panel</button>
+      </div>
 
-  <footer>Código abierto en GitHub · LienzosBolivia/Amigo-secreto</footer>
+      <div class="status-card">
+        <strong>Cero spoilers en pantalla</strong>
+        <p>Los enlaces salen cifrados uno por uno. En esta pantalla nunca verás a quién le tocó cada persona, ni siquiera al enviarlos por WhatsApp.</p>
+      </div>
+
+      <div id="repo-update-banner" class="notice" hidden>
+        <strong>Hay cambios nuevos en <code>participantes.json</code></strong>
+        <p>La lista guardada en tu repositorio es más reciente que el borrador guardado en este navegador.</p>
+        <button id="btn-banner-reload" type="button" class="btn-secondary">Recargar lista del repositorio</button>
+      </div>
+
+      <div class="field-group">
+        <label for="input-event-name" class="field-label">Nombre del evento</label>
+        <input id="input-event-name" type="text" maxlength="80" placeholder="Amigo Secreto">
+      </div>
+
+      <div class="field-group">
+        <label for="input-event-note" class="field-label">Nota opcional (presupuesto, fecha o lugar)</label>
+        <input id="input-event-note" type="text" maxlength="160" placeholder="Ej. Regalo de Bs. 50 · Viernes 20:00">
+      </div>
+
+      <div class="repo-actions">
+        <button id="btn-reload-repo" type="button" class="btn-secondary">Recargar participantes.json</button>
+        <button id="btn-copy-json" type="button" class="btn-secondary">Copiar JSON para el repo</button>
+      </div>
+
+      <hr class="divider">
+
+      <h3 id="participants-heading" class="sub-heading">Participantes (0)</h3>
+      <div class="participant-inputs">
+        <input id="input-part-name" type="text" maxlength="60" placeholder="Nombre (ej. Ana)">
+        <input id="input-part-phone" type="tel" maxlength="24" placeholder="WhatsApp opcional (ej. 70000001)">
+        <button id="btn-add-part" type="button" class="btn-secondary">Agregar</button>
+      </div>
+
+      <button id="btn-toggle-bulk" type="button" class="btn-link">Pegar lista rápida</button>
+      <div id="bulk-panel" class="bulk-panel" hidden>
+        <label for="input-bulk-list" class="field-label">Un participante por línea (el celular es opcional)</label>
+        <textarea id="input-bulk-list" rows="4" placeholder="Ana, 70000001&#10;Beto, 70000002&#10;Carla"></textarea>
+        <button id="btn-import-bulk" type="button" class="btn-secondary">Importar lista</button>
+      </div>
+
+      <ul id="participants-list" class="clean-list"></ul>
+
+      <details class="exclusions-details">
+        <summary>Restricciones opcionales (parejas)</summary>
+        <div class="exclusions-controls">
+          <div class="field-group">
+            <label for="select-excl-giver" class="field-label">Quien regala</label>
+            <select id="select-excl-giver"></select>
+          </div>
+          <div class="field-group">
+            <label for="select-excl-receiver" class="field-label">No puede regalar a</label>
+            <select id="select-excl-receiver"></select>
+          </div>
+          <label class="checkbox-row">
+            <input id="chk-excl-both" type="checkbox" checked>
+            <span>En ambos sentidos (pareja)</span>
+          </label>
+          <button id="btn-add-excl" type="button" class="btn-secondary">Agregar restricción</button>
+        </div>
+        <ul id="exclusions-list" class="clean-list"></ul>
+      </details>
+
+      <button id="btn-generate-draw" type="button" class="btn-primary">Generar sorteo secreto</button>
+      <p id="admin-status" class="status-line" role="status" aria-live="polite"></p>
+
+      <div id="draw-output" class="draw-output" hidden>
+        <div class="draw-output-head">
+          <h3 class="sub-heading">Enlaces secretos</h3>
+          <span id="draw-progress" class="progress-pill">0/0 enviados</span>
+        </div>
+        <ul id="draw-links-list" class="clean-list"></ul>
+        <button id="btn-clear-draw" type="button" class="btn-secondary">Borrar sorteo guardado</button>
+      </div>
+    </section>
+  </div>
+
+  <footer id="site-footer">
+    <button type="button" id="secret-admin-trigger" class="footer-trigger">LienzosBolivia · Amigo Secreto</button>
+  </footer>
 </main>
 </body>
 </html>

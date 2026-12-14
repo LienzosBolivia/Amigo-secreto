@@ -1,0 +1,284 @@
+const ENC_PEPPER = "LienzosBolivia::AmigoSecreto::enc::v1";
+const MAC_PEPPER = "LienzosBolivia::AmigoSecreto::mac::v1";
+const TOKEN_VERSION = 0x01;
+const NONCE_LEN = 12;
+const MAC_LEN = 8;
+
+const B64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+const B64_LOOKUP = new Int16Array(128).fill(-1);
+for (let i = 0; i < B64_ALPHABET.length; i += 1) {
+  B64_LOOKUP[B64_ALPHABET.charCodeAt(i)] = i;
+}
+
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder("utf-8", { fatal: true });
+
+const SHA256_K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+]);
+
+function rotr(x, n) {
+  return (x >>> n) | (x << (32 - n));
+}
+
+export function sha256Bytes(input) {
+  const src = input instanceof Uint8Array ? input : new Uint8Array(input);
+  const bitLenHi = Math.floor((src.length * 8) / 0x100000000);
+  const bitLenLo = (src.length * 8) >>> 0;
+  const paddedLen = Math.ceil((src.length + 9) / 64) * 64;
+  const buf = new Uint8Array(paddedLen);
+  buf.set(src);
+  buf[src.length] = 0x80;
+  const view = new DataView(buf.buffer);
+  view.setUint32(paddedLen - 8, bitLenHi, false);
+  view.setUint32(paddedLen - 4, bitLenLo, false);
+
+  let h0 = 0x6a09e667;
+  let h1 = 0xbb67ae85;
+  let h2 = 0x3c6ef372;
+  let h3 = 0xa54ff53a;
+  let h4 = 0x510e527f;
+  let h5 = 0x9b05688c;
+  let h6 = 0x1f83d9ab;
+  let h7 = 0x5be0cd19;
+
+  const w = new Uint32Array(64);
+  for (let offset = 0; offset < paddedLen; offset += 64) {
+    for (let i = 0; i < 16; i += 1) {
+      w[i] = view.getUint32(offset + i * 4, false);
+    }
+    for (let i = 16; i < 64; i += 1) {
+      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+
+    let a = h0;
+    let b = h1;
+    let c = h2;
+    let d = h3;
+    let e = h4;
+    let f = h5;
+    let g = h6;
+    let h = h7;
+
+    for (let i = 0; i < 64; i += 1) {
+      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      const ch = (e & f) ^ ((~e) & g);
+      const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+
+      h = g;
+      g = f;
+      f = e;
+      e = (d + temp1) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (temp1 + temp2) >>> 0;
+    }
+
+    h0 = (h0 + a) >>> 0;
+    h1 = (h1 + b) >>> 0;
+    h2 = (h2 + c) >>> 0;
+    h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0;
+    h5 = (h5 + f) >>> 0;
+    h6 = (h6 + g) >>> 0;
+    h7 = (h7 + h) >>> 0;
+  }
+
+  const out = new Uint8Array(32);
+  const outView = new DataView(out.buffer);
+  outView.setUint32(0, h0, false);
+  outView.setUint32(4, h1, false);
+  outView.setUint32(8, h2, false);
+  outView.setUint32(12, h3, false);
+  outView.setUint32(16, h4, false);
+  outView.setUint32(20, h5, false);
+  outView.setUint32(24, h6, false);
+  outView.setUint32(28, h7, false);
+  return out;
+}
+
+export function base64UrlEncode(bytes) {
+  const src = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let out = "";
+  for (let i = 0; i < src.length; i += 3) {
+    const b0 = src[i];
+    const hasB1 = i + 1 < src.length;
+    const hasB2 = i + 2 < src.length;
+    const b1 = hasB1 ? src[i + 1] : 0;
+    const b2 = hasB2 ? src[i + 2] : 0;
+    const triple = (b0 << 16) | (b1 << 8) | b2;
+
+    out += B64_ALPHABET[(triple >>> 18) & 0x3f];
+    out += B64_ALPHABET[(triple >>> 12) & 0x3f];
+    if (hasB1) out += B64_ALPHABET[(triple >>> 6) & 0x3f];
+    if (hasB2) out += B64_ALPHABET[triple & 0x3f];
+  }
+  return out;
+}
+
+export function base64UrlDecode(str) {
+  if (typeof str !== "string" || str.length === 0 || str.length % 4 === 1) {
+    throw new Error("Enlace inválido o incompleto.");
+  }
+  if (!/^[A-Za-z0-9_-]+$/.test(str)) {
+    throw new Error("Enlace inválido o incompleto.");
+  }
+  const rem = str.length % 4;
+  const outLen = Math.floor(str.length / 4) * 3 + (rem === 2 ? 1 : rem === 3 ? 2 : 0);
+  const out = new Uint8Array(outLen);
+  let outPos = 0;
+
+  for (let i = 0; i < str.length; i += 4) {
+    const c0 = B64_LOOKUP[str.charCodeAt(i)];
+    const c1 = B64_LOOKUP[str.charCodeAt(i + 1)];
+    const c2 = i + 2 < str.length ? B64_LOOKUP[str.charCodeAt(i + 2)] : 0;
+    const c3 = i + 3 < str.length ? B64_LOOKUP[str.charCodeAt(i + 3)] : 0;
+    const triple = (c0 << 18) | (c1 << 12) | (c2 << 6) | c3;
+
+    out[outPos++] = (triple >>> 16) & 0xff;
+    if (outPos < outLen) out[outPos++] = (triple >>> 8) & 0xff;
+    if (outPos < outLen) out[outPos++] = triple & 0xff;
+  }
+  return out;
+}
+
+const ENC_PEPPER_BYTES = textEncoder.encode(ENC_PEPPER);
+const MAC_PEPPER_BYTES = textEncoder.encode(MAC_PEPPER);
+
+function xorWithKeystream(nonce, inputBytes) {
+  const output = new Uint8Array(inputBytes.length);
+  const blockInput = new Uint8Array(ENC_PEPPER_BYTES.length + NONCE_LEN + 4);
+  blockInput.set(ENC_PEPPER_BYTES, 0);
+  blockInput.set(nonce, ENC_PEPPER_BYTES.length);
+  const view = new DataView(blockInput.buffer);
+
+  let offset = 0;
+  let counter = 0;
+  while (offset < inputBytes.length) {
+    view.setUint32(ENC_PEPPER_BYTES.length + NONCE_LEN, counter, false);
+    const keystream = sha256Bytes(blockInput);
+    const take = Math.min(32, inputBytes.length - offset);
+    for (let i = 0; i < take; i += 1) {
+      output[offset + i] = inputBytes[offset + i] ^ keystream[i];
+    }
+    offset += take;
+    counter += 1;
+  }
+  return output;
+}
+
+function computeMac(nonce, ciphertext) {
+  const macInput = new Uint8Array(MAC_PEPPER_BYTES.length + NONCE_LEN + ciphertext.length);
+  macInput.set(MAC_PEPPER_BYTES, 0);
+  macInput.set(nonce, MAC_PEPPER_BYTES.length);
+  macInput.set(ciphertext, MAC_PEPPER_BYTES.length + NONCE_LEN);
+  return sha256Bytes(macInput).slice(0, MAC_LEN);
+}
+
+export function encodeAssignmentToken({ giver, receiver, eventName = "", note = "" }) {
+  const cleanGiver = typeof giver === "string" ? giver.trim() : "";
+  const cleanReceiver = typeof receiver === "string" ? receiver.trim() : "";
+  if (!cleanGiver || !cleanReceiver) {
+    throw new Error("Falta el nombre de quien regala o quien recibe.");
+  }
+
+  const payload = { g: cleanGiver, a: cleanReceiver };
+  const cleanEvent = typeof eventName === "string" ? eventName.trim() : "";
+  const cleanNote = typeof note === "string" ? note.trim() : "";
+  if (cleanEvent) payload.e = cleanEvent;
+  if (cleanNote) payload.n = cleanNote;
+
+  const plaintext = textEncoder.encode(JSON.stringify(payload));
+  const nonce = new Uint8Array(NONCE_LEN);
+  globalThis.crypto.getRandomValues(nonce);
+
+  const ciphertext = xorWithKeystream(nonce, plaintext);
+  const mac = computeMac(nonce, ciphertext);
+
+  const packed = new Uint8Array(1 + NONCE_LEN + MAC_LEN + ciphertext.length);
+  packed[0] = TOKEN_VERSION;
+  packed.set(nonce, 1);
+  packed.set(mac, 1 + NONCE_LEN);
+  packed.set(ciphertext, 1 + NONCE_LEN + MAC_LEN);
+  return base64UrlEncode(packed);
+}
+
+export function decodeAssignmentToken(token) {
+  let packed;
+  try {
+    packed = base64UrlDecode(typeof token === "string" ? token.trim() : "");
+  } catch {
+    throw new Error("Enlace inválido o incompleto.");
+  }
+
+  const headerLen = 1 + NONCE_LEN + MAC_LEN;
+  if (packed.length < headerLen + 2 || packed[0] !== TOKEN_VERSION) {
+    throw new Error("Enlace inválido o incompleto.");
+  }
+
+  const nonce = packed.slice(1, 1 + NONCE_LEN);
+  const mac = packed.slice(1 + NONCE_LEN, headerLen);
+  const ciphertext = packed.slice(headerLen);
+
+  const expectedMac = computeMac(nonce, ciphertext);
+  let diff = 0;
+  for (let i = 0; i < MAC_LEN; i += 1) {
+    diff |= mac[i] ^ expectedMac[i];
+  }
+  if (diff !== 0) {
+    throw new Error("Enlace inválido o incompleto.");
+  }
+
+  let parsed;
+  try {
+    const plaintext = xorWithKeystream(nonce, ciphertext);
+    parsed = JSON.parse(textDecoder.decode(plaintext));
+  } catch {
+    throw new Error("Enlace inválido o incompleto.");
+  }
+
+  const giver = typeof parsed?.g === "string" ? parsed.g.trim() : "";
+  const receiver = typeof parsed?.a === "string" ? parsed.a.trim() : "";
+  if (!giver || !receiver) {
+    throw new Error("Enlace inválido o incompleto.");
+  }
+
+  return {
+    giver,
+    receiver,
+    eventName: typeof parsed?.e === "string" ? parsed.e.trim() : "",
+    note: typeof parsed?.n === "string" ? parsed.n.trim() : ""
+  };
+}
+
+export function extractTokenFromInput(rawInput) {
+  if (typeof rawInput !== "string") {
+    return "";
+  }
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    return "";
+  }
+  const paramMatch = trimmed.match(/(?:^|[?&#])r=([A-Za-z0-9_%-]+)/);
+  if (paramMatch) {
+    try {
+      return decodeURIComponent(paramMatch[1]).trim();
+    } catch {
+      return paramMatch[1].trim();
+    }
+  }
+  return trimmed;
+}

@@ -1,0 +1,9 @@
+{
+  "evento": "Amigo Secreto",
+  "nota": "",
+  "participantes": [
+    { "nombre": "Ana", "telefono": "" },
+    { "nombre": "Beto", "telefono": "" },
+    { "nombre": "Carla", "telefono": "" }
+  ]
+}
